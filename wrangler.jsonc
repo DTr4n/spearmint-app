@@ -21,6 +21,11 @@
   // Each run does one small step of the daily sync, to fit the free plan's limits.
   "triggers": { "crons": ["*/10 * * * *"] },
   // "mock" is made-up data, "sandbox" is Plaid's fake banks, "production" is real banks.
-  "vars": { "PLAID_ENV": "sandbox" },
+  "vars": {
+    "PLAID_ENV": "sandbox",
+    // Which Cloudflare Access sign-in to trust. Not secret: both show in the sign-in page's address.
+    "ACCESS_TEAM": "https://little-silence-d350.cloudflareaccess.com",
+    "ACCESS_AUD": "d5763211d2b1795a9b3dd25036310f3ad816b339ce1b736efa1dca95cc8cccc9"
+  },
   "observability": { "enabled": true }
 }
