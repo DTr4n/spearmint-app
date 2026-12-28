@@ -137,6 +137,20 @@ export function App() {
     [say, sync],
   );
 
+  // A bank that was just connected can take a minute to send its history, so look again a few times.
+  const looks = useRef(0);
+  useEffect(() => {
+    const waiting = data?.items.filter((i) => i.status === 'ok' && !i.historyReady) ?? [];
+    if (!waiting.length) looks.current = 0;
+    if (!waiting.length || syncing || looks.current >= 6) return;
+    const t = window.setTimeout(async () => {
+      looks.current++;
+      for (const i of waiting) await syncItem(i.id).catch(() => {});
+      await reload().catch(() => {});
+    }, 15000);
+    return () => clearTimeout(t);
+  }, [data, syncing, reload]);
+
   // Finish connecting when a bank has sent the person back from its own site.
   const resumed = useRef(false);
   useEffect(() => {

@@ -39,6 +39,12 @@ export interface SyncResponse {
   has_more: boolean;
   transactions_update_status?: string;
 }
+interface OtherLoan {
+  account_id: string | null;
+  interest_rate?: { percentage: number | null } | null;
+  next_payment_amount: number | null;
+  next_payment_due_date: string | null;
+}
 export interface Liabilities {
   credit?:
     | {
@@ -60,6 +66,8 @@ export interface Liabilities {
         next_payment_due_date: string | null;
       }[]
     | null;
+  loan?: OtherLoan[] | null;
+  line_of_credit?: OtherLoan[] | null;
   student?:
     | {
         account_id: string | null;

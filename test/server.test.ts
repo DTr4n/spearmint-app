@@ -190,6 +190,44 @@ test('a bank that hides due dates still syncs', async () => {
   expect(d.accounts[0].balance).toBe(-51640);
 });
 
+test("a loan or card's own side of a payment is not spending or income", async () => {
+  const acct = (id: string, grp: string) => env.DB.prepare('INSERT INTO accounts (id, name, grp, balance) VALUES (?1, ?1, ?2, 0)').bind(id, grp);
+  await env.DB.batch([acct('loan', 'loan'), acct('card', 'card'), acct('chk', 'cash')]);
+  const today = new Date().toISOString().slice(0, 10);
+  const row = (id: string, account_id: string, amount: number, detailed: string) => ({ transaction_id: id, account_id, date: today, name: id, amount, pending: false, pending_transaction_id: null, personal_finance_category: { primary: null, detailed } });
+  const added = [
+    row('received', 'loan', -900, 'LOAN_PAYMENTS_MORTGAGE_PAYMENT'), row('interest', 'loan', 40, 'BANK_FEES_INTEREST_CHARGE'),
+    row('thanks', 'card', -300, 'LOAN_PAYMENTS_OTHER_PAYMENT'), row('fee', 'card', 5, 'BANK_FEES_LATE_FEES'), row('paid', 'chk', 900, 'LOAN_PAYMENTS_MORTGAGE_PAYMENT'),
+  ];
+  await env.DB.batch(saveTransactions(env, { added, modified: [], removed: [] }, today));
+  const by = Object.fromEntries((await data()).transactions.map((t) => [t[0], t[5]]));
+  expect(by).toEqual({ received: 'transfer', interest: 'transfer', thanks: 'transfer', fee: 'other', paid: 'rent' });
+  await call('PATCH', 'transactions/interest', { category: 'bills' });
+  expect((await data()).transactions.find((t) => t[0] === 'interest')![5]).toBe('bills');
+});
+
+test('an empty cursor means the history is still on its way, and other loans get due dates', async () => {
+  const { id } = await connect('harbor');
+  env.PLAID_ENV = 'sandbox';
+  Object.assign(env, { PLAID_CLIENT_ID: 'id', PLAID_SECRET: 'secret' });
+  let next_cursor = '';
+  vi.stubGlobal('fetch', async (url: string) => {
+    if (url.endsWith('/transactions/sync')) return Response.json({ added: [], modified: [], removed: [], next_cursor, has_more: false, transactions_update_status: 'HISTORICAL_UPDATE_COMPLETE' });
+    if (url.endsWith('/accounts/get'))
+      return Response.json({ accounts: ['car', 'line'].map((account_id) => ({ account_id, name: account_id, official_name: null, mask: null, type: 'loan', subtype: 'auto', balances: { current: 100, available: null, limit: null } })) });
+    const loan = (account_id: string) => ({ account_id, interest_rate: { percentage: 5.2 }, next_payment_amount: 265, next_payment_due_date: '2027-01-12' });
+    return Response.json({ liabilities: { credit: null, loan: [loan('car')], line_of_credit: [loan('line')] } });
+  });
+  await call('POST', 'sync/' + id);
+  let d = await data();
+  expect(d.items[0].historyReady).toBe(false);
+  for (const a of ['car', 'line']) expect(d.accounts.find((x) => x.id === a)).toMatchObject({ apr: 5.2, dueDate: '2027-01-12', dueAmount: 26500 });
+  next_cursor = 'abc';
+  await syncNext(env);
+  d = await data();
+  expect(d.items[0].historyReady).toBe(true);
+});
+
 test('typed-in accounts count toward net worth and can be changed or removed', async () => {
   const { id } = await call<{ id: string }>('POST', 'accounts', { name: 'Car', balance: 900000 });
   await call('POST', 'accounts', { name: 'Loan from family', balance: 100000, debt: true });

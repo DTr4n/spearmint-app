@@ -65,9 +65,12 @@ async function getData(env: Env) {
             'available', available, 'limit', credit_limit, 'apr', apr, 'dueDate', due_date, 'dueAmount', due_amount, 'minDue', min_due,
             'closed', json(iif(closed, 'true', 'false')))) j FROM accounts`),
     list(
-      `SELECT json_group_array(json_array(id, account_id, date, name, amount, coalesce(user_category, category), pending, reviewed,
-              user_category IS NULL AND coalesce(plaid_category, '') LIKE '%\\_FROM\\_APPS' ESCAPE '\\')) j
-       FROM (SELECT * FROM transactions WHERE date >= ?1 ORDER BY date DESC, id)`,
+      // A loan or card also lists the payments it receives. The money already counted when it left checking,
+      // so those rows are transfers, whatever Plaid calls them.
+      `SELECT json_group_array(json_array(id, account_id, date, name, amount, coalesce(user_category, iif(own, 'transfer', category)), pending, reviewed,
+              user_category IS NULL AND NOT own AND coalesce(plaid_category, '') LIKE '%\\_FROM\\_APPS' ESCAPE '\\')) j
+       FROM (SELECT t.*, coalesce(a.grp = 'loan' OR (a.grp = 'card' AND t.plaid_category LIKE 'LOAN\\_PAYMENTS%' ESCAPE '\\'), 0) own
+             FROM transactions t LEFT JOIN accounts a ON a.id = t.account_id WHERE t.date >= ?1 ORDER BY t.date DESC, t.id)`,
       addMonths(today, -12).slice(0, 8) + '01',
     ),
     // Before an account was added, count it at its first known balance. Otherwise adding one looks like a sudden gain or loss.
@@ -106,7 +109,7 @@ async function linkToken(env: Env, b: Body) {
     ...common,
     ...(b.kind === 'investments'
       ? { products: ['investments'] }
-      : { products: ['transactions'], optional_products: ['liabilities'], transactions: { days_requested: 730 } }),
+      : { products: ['transactions'], optional_products: ['liabilities', 'investments'], transactions: { days_requested: 730 } }),
   });
 }
 

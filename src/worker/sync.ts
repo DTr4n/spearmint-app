@@ -95,6 +95,8 @@ function saveLiabilities(env: Env, l: Liabilities) {
     rows.push([c.account_id, apr, c.next_payment_due_date, due, maybe(c.minimum_payment_amount)]);
   }
   for (const m of l.mortgage ?? []) rows.push([m.account_id, m.interest_rate?.percentage ?? null, m.next_payment_due_date, maybe(m.next_monthly_payment), null]);
+  for (const o of [...(l.loan ?? []), ...(l.line_of_credit ?? [])])
+    rows.push([o.account_id, o.interest_rate?.percentage ?? null, o.next_payment_due_date, maybe(o.next_payment_amount), null]);
   for (const s of l.student ?? []) rows.push([s.account_id, s.interest_rate_percentage, s.next_payment_due_date, maybe(s.minimum_payment_amount), null]);
   return env.DB.prepare(
     `UPDATE accounts SET apr = r.value ->> 1, due_date = r.value ->> 2, due_amount = r.value ->> 3, min_due = r.value ->> 4
@@ -132,7 +134,8 @@ export async function syncStep(env: Env, item: ItemRow, today: string): Promise<
         await db.batch([...save, db.prepare('UPDATE items SET page_cursor = ?2 WHERE id = ?1').bind(item.id, page.next_cursor)]);
         return true;
       }
-      ready = !['NOT_READY', 'INITIAL_UPDATE_COMPLETE'].includes(page.transactions_update_status ?? '');
+      // Just after connecting, Plaid can say it is finished while the cursor is still empty and rows are on the way.
+      ready = !!page.next_cursor && !['NOT_READY', 'INITIAL_UPDATE_COMPLETE'].includes(page.transactions_update_status ?? '');
       finish.push(...save, db.prepare('UPDATE items SET cursor = ?2, page_cursor = NULL WHERE id = ?1').bind(item.id, page.next_cursor || null));
     }
     const { accounts } = await plaid<{ accounts: PlaidAccount[] }>(env, '/accounts/get', { access_token });

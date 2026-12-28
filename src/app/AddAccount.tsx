@@ -8,7 +8,7 @@ export function AddAccount({ onClose }: { onClose(): void }) {
   const { data, connect, open } = useStore();
   return (
     <Dialog title="Add an account" onClose={onClose}>
-      <p>You sign in through Plaid's window or your bank's own site. Spearmint never sees your password.</p>
+      <p>You sign in through Plaid's window or your bank's own site. Spearmint never sees your password. If your bank also holds investments, pick them in the same sign-in when it offers them.</p>
       <button className="bt pri" onClick={() => connect({ kind: 'bank' })}>Bank, credit card or loan</button>
       <button className="bt" onClick={() => connect({ kind: 'investments' })}>Investment or retirement account</button>
       <button className="bt" onClick={() => open({ name: 'manual' })}>Type one in, like a home or car</button>

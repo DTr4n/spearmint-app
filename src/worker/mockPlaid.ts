@@ -65,6 +65,8 @@ function history(today: string) {
     if (d === 1) add(date, 'Maple Court Rent', 'RENT_AND_UTILITIES_RENT', 1450, 'chk');
     if (d === 4) add(date, 'City Power & Water', 'RENT_AND_UTILITIES_GAS_AND_ELECTRICITY', 88 + rnd() * 45, 'chk');
     if (d === 5) add(date, 'Federal Servicer', 'LOAN_PAYMENTS_STUDENT_LOAN_PAYMENT', 180, 'chk');
+    if (d === 5) add(date, 'Payment received', 'LOAN_PAYMENTS_STUDENT_LOAN_PAYMENT', -180, 'stu');
+    if (d === 28) add(date, 'Interest charge', 'BANK_FEES_INTEREST_CHARGE', 42, 'stu');
     if (d === 6) add(date, 'Neighborhood Gym', 'PERSONAL_CARE_GYMS_AND_FITNESS_CENTERS', 39, 'everyday');
     if (d === 8) add(date, 'Fiber Internet', 'RENT_AND_UTILITIES_INTERNET_AND_CABLE', 60, 'everyday');
     if (d === 11) add(date, 'Movie Streaming', 'ENTERTAINMENT_TV_AND_MOVIES', 15.49, 'everyday');
