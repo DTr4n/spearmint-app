@@ -14,8 +14,8 @@
     {
       "binding": "DB",
       "database_name": "spearmint",
-      // Replace with the id that `npx wrangler d1 create spearmint` prints.
-      "database_id": "00000000-0000-0000-0000-000000000000"
+      // Not a secret. To host your own copy, use the id that `npx wrangler d1 create spearmint` prints.
+      "database_id": "10ff52b9-5858-4401-81d9-f283bce979d8"
     }
   ],
   // Each run does one small step of the daily sync, to fit the free plan's limits.
