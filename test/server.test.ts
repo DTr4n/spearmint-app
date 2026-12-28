@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, beforeEach, expect, test, vi } from 'vitest';
 import { getPlatformProxy } from 'wrangler';
 import { fromPlaid } from '../src/shared/categories';
@@ -17,8 +16,8 @@ beforeAll(async () => {
   const p = await getPlatformProxy<Env>({ persist: false });
   stop = p.dispose;
   env = { DB: p.env.DB, PLAID_ENV: 'mock', TOKEN_KEY: KEY, DEV_OPEN: '1' };
-  const sql = readFileSync('migrations/0001_init.sql', 'utf8').replace(/--.*$/gm, '');
-  for (const s of sql.split(';')) if (s.trim()) await env.DB.prepare(s).run();
+  // The first request on an empty database sets up its own tables.
+  expect((await send('GET', 'data')).status).toBe(200);
 });
 afterAll(() => stop());
 beforeEach(async () => {

@@ -3,6 +3,7 @@ import { addDays, addMonths, isTimeZone, todayIn } from '../shared/dates';
 import { open, seal } from './crypto';
 import type { Env } from './env';
 import { breakMockLogin, MOCK_BANKS } from './mockPlaid';
+import { prepareDatabase } from './schema';
 import { plaid, PlaidError, type PlaidAccount } from './plaid';
 import { getToday, saveAccounts, snapshot, syncNext, syncStep, type ItemRow } from './sync';
 
@@ -263,6 +264,7 @@ export default {
   async fetch(req, env, ctx) {
     try {
       await checkAccess(req, env, ctx);
+      await prepareDatabase(env.DB);
       return await handle(req, env);
     } catch (e) {
       if (e instanceof Refused) return json({ error: e.message }, e.status);
@@ -272,6 +274,8 @@ export default {
     }
   },
   async scheduled(_event, env) {
-    await syncNext(env).catch((e) => console.error('Sync failed:', e instanceof PlaidError ? e.code : e instanceof Error ? e.message : e));
+    await prepareDatabase(env.DB)
+      .then(() => syncNext(env))
+      .catch((e) => console.error('Sync failed:', e instanceof PlaidError ? e.code : e instanceof Error ? e.message : e));
   },
 } satisfies ExportedHandler<Env>;

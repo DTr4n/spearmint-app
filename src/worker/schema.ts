@@ -1,5 +1,11 @@
+/**
+ * The database tables. The app sets these up itself the first time it runs, so hosting needs no extra step.
+ * To change a table later, add a new entry at the end. Never edit one that has already run.
+ */
+const MIGRATIONS = [
+  `
 -- One row per bank login. Removed logins stay, because each one uses up a Plaid Trial slot for good.
-CREATE TABLE items (
+CREATE TABLE IF NOT EXISTS items (
   id TEXT PRIMARY KEY,
   kind TEXT NOT NULL,                      -- 'bank' or 'investments'
   institution_id TEXT,
@@ -17,7 +23,7 @@ CREATE TABLE items (
 );
 
 -- Money is whole cents. Balances are signed: debts are negative.
-CREATE TABLE accounts (
+CREATE TABLE IF NOT EXISTS accounts (
   id TEXT PRIMARY KEY,
   item_id TEXT,                            -- null for accounts typed in by hand
   name TEXT NOT NULL,
@@ -35,7 +41,7 @@ CREATE TABLE accounts (
 );
 
 -- Amounts follow Plaid: positive is money out, negative is money in.
-CREATE TABLE transactions (
+CREATE TABLE IF NOT EXISTS transactions (
   id TEXT PRIMARY KEY,
   account_id TEXT NOT NULL,
   date TEXT NOT NULL,
@@ -47,21 +53,36 @@ CREATE TABLE transactions (
   pending INTEGER NOT NULL DEFAULT 0,
   reviewed INTEGER NOT NULL DEFAULT 0
 );
-CREATE INDEX transactions_date ON transactions (date);
+CREATE INDEX IF NOT EXISTS transactions_date ON transactions (date);
 
 -- A daily copy of every balance. Plaid only gives current balances, so this is the net worth history.
-CREATE TABLE balances (
+CREATE TABLE IF NOT EXISTS balances (
   date TEXT NOT NULL,
   account_id TEXT NOT NULL,
   balance INTEGER NOT NULL,
   PRIMARY KEY (date, account_id)
 ) WITHOUT ROWID;
 
-CREATE TABLE cards (
+CREATE TABLE IF NOT EXISTS cards (
   account_id TEXT PRIMARY KEY,
   rates TEXT NOT NULL,                     -- JSON, category to percent
   cap_category TEXT,
   cap_amount INTEGER                       -- cents per calendar quarter
 );
 
-CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+`,
+];
+
+let ready = false;
+export async function prepareDatabase(db: D1Database) {
+  if (ready) return;
+  await db.prepare('CREATE TABLE IF NOT EXISTS schema_version (version INTEGER PRIMARY KEY)').run();
+  const done = (await db.prepare('SELECT max(version) v FROM schema_version').first<number>('v')) ?? 0;
+  for (let v = done; v < MIGRATIONS.length; v++) {
+    const statements = MIGRATIONS[v].replace(/--.*$/gm, '').split(';').filter((s) => s.trim());
+    // One batch either finishes completely or changes nothing.
+    await db.batch([...statements.map((s) => db.prepare(s)), db.prepare('INSERT OR IGNORE INTO schema_version (version) VALUES (?1)').bind(v + 1)]);
+  }
+  ready = true;
+}

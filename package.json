@@ -4,12 +4,10 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "npm run db:local && vite build && wrangler dev",
+    "dev": "vite build && wrangler dev",
     "build": "vite build",
     "check": "tsc --noEmit",
     "test": "vitest run",
-    "db:local": "wrangler d1 migrations apply spearmint --local",
-    "db:remote": "wrangler d1 migrations apply spearmint --remote",
     "deploy": "vite build && wrangler deploy",
     "dev:ui": "vite"
   },

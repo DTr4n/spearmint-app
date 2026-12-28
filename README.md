@@ -31,10 +31,9 @@ The app refuses every request until Cloudflare Access is in front of it, so noth
 
 1. `npx wrangler login`
 2. `npx wrangler d1 create spearmint`, then put the id it prints in `wrangler.jsonc`.
-3. `npm run db:remote`
-4. `npm run deploy`
-5. Add each secret with `npx wrangler secret put NAME`: `PLAID_CLIENT_ID`, `PLAID_SECRET`, `TOKEN_KEY`, and `ALLOWED_EMAIL` (your email, as a second check).
-6. In the Cloudflare dashboard, open the Worker's **Access** tab, protect all traffic, and allow only your email.
+3. `npm run deploy`
+4. Add each secret with `npx wrangler secret put NAME`: `PLAID_CLIENT_ID`, `PLAID_SECRET`, `TOKEN_KEY`, and `ALLOWED_EMAIL` (your email, as a second check).
+5. In the Cloudflare dashboard, open the Worker's **Access** tab, protect all traffic, and allow only your email.
 
 Keep a copy of `TOKEN_KEY` in a password manager. If it is lost, every bank has to be connected again, and that uses up more of Plaid's logins.
 
@@ -55,7 +54,7 @@ Do this only after everything works in Sandbox. Plaid's Trial plan allows **10 b
 | Server (Cloudflare Worker) | `src/worker` |
 | Syncing | `src/worker/sync.ts` |
 | Made-up banks | `src/worker/mockPlaid.ts` |
-| Database tables | `migrations` |
+| Database tables, set up by the app on first use | `src/worker/schema.ts` |
 
 - **Syncing** runs every 10 minutes, but each run does one small step for one bank, and each bank finishes once a day. That keeps it inside the free plan's limits.
 - **Net worth history** is a copy of every balance, saved daily. Plaid only shares current balances, so the line starts the day you connect. An account added later counts at its first known balance for earlier days.
