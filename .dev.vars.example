@@ -1,0 +1,12 @@
+# Copy to .dev.vars for running on your own computer. Never commit .dev.vars.
+
+# Lets the app open without Cloudflare Access. Only works on localhost.
+DEV_OPEN=1
+
+# mock needs no Plaid account. Switch to sandbox once you have keys.
+PLAID_ENV=mock
+PLAID_CLIENT_ID=
+PLAID_SECRET=
+
+# Encrypts bank tokens. Make one with: openssl rand -base64 32
+# TOKEN_KEY=

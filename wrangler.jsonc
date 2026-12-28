@@ -1,0 +1,27 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "spearmint",
+  "main": "src/worker/index.ts",
+  "compatibility_date": "2026-12-01",
+  // Keep the app on one address, so the sign-in in front of it covers everything.
+  "preview_urls": false,
+  "assets": {
+    "directory": "dist",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "spearmint",
+      // Replace with the id that `npx wrangler d1 create spearmint` prints.
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+  // Each run does one small step of the daily sync, to fit the free plan's limits.
+  "triggers": { "crons": ["*/10 * * * *"] },
+  // "mock" is made-up data, "sandbox" is Plaid's fake banks, "production" is real banks.
+  "vars": { "PLAID_ENV": "sandbox" },
+  "observability": { "enabled": true }
+}

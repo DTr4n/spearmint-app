@@ -1,0 +1,225 @@
+import { readFileSync } from 'node:fs';
+import { afterAll, beforeAll, beforeEach, expect, test, vi } from 'vitest';
+import { getPlatformProxy } from 'wrangler';
+import { fromPlaid } from '../src/shared/categories';
+import type { AppData, TransactionRow } from '../src/shared/types';
+import { open, seal } from '../src/worker/crypto';
+import type { Env } from '../src/worker/env';
+import app from '../src/worker/index';
+import { saveTransactions, syncNext } from '../src/worker/sync';
+
+type Data = Omit<AppData, 'transactions'> & { transactions: TransactionRow[] };
+let env: Env;
+let stop: () => Promise<void>;
+const KEY = btoa('k'.repeat(32));
+
+beforeAll(async () => {
+  const p = await getPlatformProxy<Env>({ persist: false });
+  stop = p.dispose;
+  env = { DB: p.env.DB, PLAID_ENV: 'mock', TOKEN_KEY: KEY, DEV_OPEN: '1' };
+  const sql = readFileSync('migrations/0001_init.sql', 'utf8').replace(/--.*$/gm, '');
+  for (const s of sql.split(';')) if (s.trim()) await env.DB.prepare(s).run();
+});
+afterAll(() => stop());
+beforeEach(async () => {
+  vi.unstubAllGlobals();
+  env.PLAID_ENV = 'mock';
+  await env.DB.batch(['items', 'accounts', 'transactions', 'balances', 'cards', 'settings'].map((t) => env.DB.prepare('DELETE FROM ' + t)));
+});
+
+const send = (method: string, path: string, body?: unknown, opts: { host?: string; headers?: object; access?: unknown; env?: Partial<Env> } = {}) =>
+  app.fetch!(
+    new Request(`http://${opts.host ?? 'localhost'}/api/${path}`, {
+      method,
+      headers: { 'content-type': 'application/json', ...opts.headers },
+      body: method === 'GET' ? undefined : JSON.stringify(body ?? {}),
+    }) as never,
+    { ...env, ...opts.env },
+    { access: opts.access, waitUntil() {}, passThroughOnException() {} } as never,
+  );
+const call = async <T = Record<string, unknown>>(method: string, path: string, body?: unknown) => {
+  const r = await send(method, path, body);
+  if (!r.ok) throw new Error(await r.text());
+  return (await r.json()) as T;
+};
+const connect = (bank: string, kind = 'bank') => call<{ id: string }>('POST', 'items', { publicToken: 'mock-public-' + bank, kind, institutionId: bank, institutionName: bank });
+const syncAll = async (id: string) => {
+  let steps = 1;
+  while ((await call<{ more: boolean }>('POST', 'sync/' + id)).more) steps++;
+  return steps;
+};
+const data = () => call<Data>('GET', 'data');
+
+test('refuses everyone who has not come through Cloudflare Access', async () => {
+  expect((await send('GET', 'data', undefined, { host: 'spearmint.example.workers.dev' })).status).toBe(403);
+  expect((await send('GET', 'data', undefined, { env: { DEV_OPEN: undefined } })).status).toBe(403);
+  const access = { aud: 'x', getIdentity: async () => ({ email: 'Me@example.com' }) };
+  const at = (ALLOWED_EMAIL?: string) => send('GET', 'data', undefined, { host: 'spearmint.example.workers.dev', access, env: { ALLOWED_EMAIL } });
+  expect((await at()).status).toBe(200);
+  expect((await at('me@example.com')).status).toBe(200);
+  expect((await at('someone@example.com')).status).toBe(403);
+});
+
+test('refuses changes sent from another website', async () => {
+  expect((await send('PUT', 'settings', { timezone: 'UTC' }, { headers: { 'sec-fetch-site': 'cross-site' } })).status).toBe(403);
+  expect((await send('PUT', 'settings', { timezone: 'UTC' }, { headers: { 'content-type': 'text/plain' } })).status).toBe(403);
+});
+
+test('bank tokens are encrypted, tied to their bank, and never sent to the browser', async () => {
+  const sealed = await seal(KEY, 'a', 'secret');
+  expect(sealed).not.toContain('secret');
+  expect(await open(KEY, 'a', sealed)).toBe('secret');
+  await expect(open(KEY, 'b', sealed)).rejects.toThrow();
+  await expect(seal(undefined, 'a', 'x')).rejects.toThrow('TOKEN_KEY');
+  await connect('harbor');
+  const row = await env.DB.prepare('SELECT access_token t FROM items').first<{ t: string }>();
+  expect(row!.t).not.toContain('mock-access');
+  const body = await (await send('GET', 'data')).text();
+  expect(body).not.toContain('mock-access');
+  expect(body).not.toContain(row!.t);
+});
+
+test('imports history in small steps, and a second sync adds nothing twice', async () => {
+  const { id } = await connect('harbor');
+  expect(await syncAll(id)).toBeGreaterThan(2);
+  const first = await env.DB.prepare('SELECT count(*) n, sum(amount) s FROM transactions').first();
+  await syncAll(id);
+  expect(await env.DB.prepare('SELECT count(*) n, sum(amount) s FROM transactions').first()).toEqual(first);
+  const d = await data();
+  expect(d.accounts.find((a) => a.name === 'Checking')!.balance).toBe(421836);
+  expect(d.accounts.find((a) => a.name === 'Everyday Card')!.balance).toBe(-84217);
+  expect(d.snapshots.at(-1)!.net).toBe(421836 + 1865000 - 84217 - 738550);
+  // Old purchases don't flood the review list.
+  expect(d.transactions.filter((t) => !t[7]).every((t) => t[2] >= d.today.slice(0, 4))).toBe(true);
+  expect(d.transactions.filter((t) => !t[7]).length).toBeLessThan(30);
+});
+
+test('a settled purchase replaces its pending copy and keeps what the person set', async () => {
+  const t = { account_id: 'a', date: '2026-12-01', name: 'SHOP', amount: 12.34, pending: true, pending_transaction_id: null, personal_finance_category: { primary: null, detailed: 'FOOD_AND_DRINK_COFFEE' } };
+  await env.DB.batch(saveTransactions(env, { added: [{ ...t, transaction_id: 'p' }], modified: [], removed: [] }, '2026-01-01'));
+  await call('PATCH', 'transactions/p', { category: 'groceries', reviewed: true });
+  const settled = { added: [{ ...t, transaction_id: 's', amount: 15, pending: false, pending_transaction_id: 'p' }], modified: [], removed: [{ transaction_id: 'p' }] };
+  await env.DB.batch(saveTransactions(env, settled, '2026-01-01'));
+  await env.DB.batch(saveTransactions(env, settled, '2026-01-01'));
+  const { results } = await env.DB.prepare('SELECT id, amount, category, user_category, reviewed FROM transactions').all();
+  expect(results).toEqual([{ id: 's', amount: 1500, category: 'dining', user_category: 'groceries', reviewed: 1 }]);
+});
+
+test('undo puts back the category Plaid gave', async () => {
+  const { id } = await connect('northline');
+  await syncAll(id);
+  const t = (await data()).transactions[0];
+  const now = async () => (await data()).transactions.find((x) => x[0] === t[0])![5];
+  await call('PATCH', 'transactions/' + t[0], { category: 'travel' });
+  expect(await now()).toBe('travel');
+  await call('PATCH', 'transactions/' + t[0], { category: null });
+  expect(await now()).toBe(t[5]);
+  expect((await send('PATCH', 'transactions/' + t[0], { category: 'constructor' })).status).toBe(400);
+});
+
+test('a broken login is flagged, repaired in place, and uses no extra slot', async () => {
+  const { id } = await connect('pinecrest');
+  await syncAll(id);
+  await call('POST', 'break-login/' + id);
+  expect((await send('POST', 'sync/' + id)).status).toBe(502);
+  expect((await data()).items[0]).toMatchObject({ status: 'login_required', error: 'ITEM_LOGIN_REQUIRED' });
+  await call('POST', 'link-token', { itemId: id });
+  await syncAll(id);
+  const d = await data();
+  expect(d.items[0]).toMatchObject({ status: 'ok', error: null });
+  expect(d.slotsUsed).toBe(1);
+});
+
+test('disconnecting keeps past transactions and net worth, and the slot stays used', async () => {
+  const { id } = await connect('harbor');
+  await syncAll(id);
+  await env.DB.prepare("INSERT INTO balances VALUES ('2026-01-01', 'chk', 5000)").run();
+  const before = (await data()).transactions.length;
+  await call('DELETE', 'items/' + id);
+  const d = await data();
+  expect(d.items).toEqual([]);
+  expect(d.slotsUsed).toBe(1);
+  expect(d.transactions.length).toBe(before);
+  expect(d.accounts.every((a) => a.closed)).toBe(true);
+  expect((await env.DB.prepare('SELECT access_token t FROM items').first<{ t: string }>())!.t).toBe('');
+});
+
+test('the scheduled job finishes every bank, then stays quiet until tomorrow', async () => {
+  await connect('harbor');
+  await connect('northline');
+  await connect('summit', 'investments');
+  for (let i = 0; i < 40; i++) await syncNext(env);
+  const d = await data();
+  expect(d.items.every((i) => i.syncedAt)).toBe(true);
+  const tried = () => env.DB.prepare('SELECT max(tried_at) t FROM items').first('t');
+  const t = await tried();
+  await syncNext(env);
+  expect(await tried()).toBe(t);
+});
+
+test('starts an update over when the bank data changes part-way through', async () => {
+  const { id } = await connect('harbor');
+  await call('POST', 'sync/' + id);
+  env.PLAID_ENV = 'sandbox';
+  Object.assign(env, { PLAID_CLIENT_ID: 'id', PLAID_SECRET: 'secret' });
+  const seen: Request[] = [];
+  vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+    seen.push(new Request(url, init));
+    return Response.json({ error_code: 'TRANSACTIONS_SYNC_MUTATION_DURING_PAGINATION', error_message: 'x' }, { status: 400 });
+  });
+  expect(await call('POST', 'sync/' + id)).toEqual({ more: true });
+  expect(seen[0].url).toBe('https://sandbox.plaid.com/transactions/sync');
+  expect(((await seen[0].json()) as { cursor: string }).cursor).toBe('100');
+  expect(await env.DB.prepare('SELECT page_cursor FROM items').first('page_cursor')).toBeNull();
+});
+
+test('a bank that hides due dates still syncs', async () => {
+  const { id } = await connect('northline');
+  env.PLAID_ENV = 'sandbox';
+  Object.assign(env, { PLAID_CLIENT_ID: 'id', PLAID_SECRET: 'secret' });
+  vi.stubGlobal('fetch', async (url: string) => {
+    if (url.endsWith('/transactions/sync')) return Response.json({ added: [], modified: [], removed: [], next_cursor: '', has_more: false, transactions_update_status: 'NOT_READY' });
+    if (url.endsWith('/accounts/get'))
+      return Response.json({ accounts: [{ account_id: 'table', name: 'Table Card', official_name: null, mask: '1', type: 'credit', subtype: 'credit card', balances: { current: null, available: null, limit: null } }] });
+    return Response.json({ error_code: 'NO_LIABILITY_ACCOUNTS', error_message: 'x' }, { status: 400 });
+  });
+  expect(await call('POST', 'sync/' + id)).toEqual({ more: false });
+  const d = await data();
+  expect(d.items[0]).toMatchObject({ status: 'ok', historyReady: false });
+  // The bank sent no balance, so the last known one stays.
+  expect(d.accounts[0].balance).toBe(-51640);
+});
+
+test('typed-in accounts count toward net worth and can be changed or removed', async () => {
+  const { id } = await call<{ id: string }>('POST', 'accounts', { name: 'Car', balance: 900000 });
+  await call('POST', 'accounts', { name: 'Loan from family', balance: 100000, debt: true });
+  expect((await data()).snapshots.at(-1)!.net).toBe(800000);
+  await call('PATCH', 'accounts/' + id, { balance: 850000 });
+  expect((await data()).snapshots.at(-1)!.net).toBe(750000);
+  await call('DELETE', 'accounts/' + id);
+  expect((await data()).snapshots.at(-1)!.net).toBe(-100000);
+  expect((await send('POST', 'accounts', { name: 'x', balance: 'lots' })).status).toBe(400);
+});
+
+test('adding an account does not look like a sudden gain', async () => {
+  await env.DB.prepare("INSERT INTO balances VALUES (date('now', '-90 days'), 'old', 5000), (date('now', '-89 days'), 'old', 6000)").run();
+  await env.DB.prepare("INSERT INTO accounts (id, name, grp, balance) VALUES ('old', 'Old', 'cash', 6000)").run();
+  await call('POST', 'accounts', { name: 'Car', balance: 900000 });
+  expect((await data()).snapshots.map((s) => s.net)).toEqual([905000, 906000, 906000]);
+});
+
+test('test-only actions are off with real banks', async () => {
+  const { id } = await connect('harbor');
+  expect((await send('POST', 'break-login/' + id, {}, { env: { PLAID_ENV: 'production' } })).status).toBe(404);
+  expect((await send('POST', 'sample', {}, { env: { PLAID_ENV: 'sandbox' } })).status).toBe(404);
+});
+
+test('card payments and moves between accounts never count as spending', () => {
+  expect(fromPlaid('LOAN_PAYMENTS_CREDIT_CARD_PAYMENT')).toBe('transfer');
+  expect(fromPlaid('TRANSFER_OUT_ACCOUNT_TRANSFER')).toBe('transfer');
+  expect(fromPlaid('LOAN_PAYMENTS_MORTGAGE_PAYMENT')).toBe('rent');
+  expect(fromPlaid('LOAN_PAYMENTS_CAR_PAYMENT')).toBe('bills');
+  expect(fromPlaid('INCOME_SALARY')).toBe('income');
+  expect(fromPlaid('SOMETHING_NEW')).toBe('other');
+  expect(fromPlaid(null)).toBe('other');
+});

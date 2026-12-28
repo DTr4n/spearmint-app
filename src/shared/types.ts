@@ -1,0 +1,70 @@
+import type { Category, SpendCategory } from './categories';
+
+export type Group = 'cash' | 'card' | 'investment' | 'loan' | 'other';
+export type Kind = 'bank' | 'investments';
+
+export interface Item {
+  id: string;
+  kind: Kind;
+  institutionId: string | null;
+  name: string;
+  status: 'ok' | 'login_required';
+  error: string | null;
+  historyReady: boolean;
+  syncedAt: string | null;
+}
+export interface Account {
+  id: string;
+  itemId: string | null;
+  name: string;
+  mask: string | null;
+  group: Group;
+  subtype: string | null;
+  /** Cents. Debts are negative. */
+  balance: number;
+  available: number | null;
+  limit: number | null;
+  apr: number | null;
+  dueDate: string | null;
+  dueAmount: number | null;
+  minDue: number | null;
+  closed: boolean;
+}
+export interface Transaction {
+  id: string;
+  accountId: string;
+  /** YYYY-MM-DD */
+  date: string;
+  name: string;
+  /** Cents. Positive is money out, negative is money in. */
+  amount: number;
+  category: Category;
+  pending: boolean;
+  reviewed: boolean;
+  /** A payment through an app such as Venmo, which might or might not be spending. */
+  unsure: boolean;
+}
+export type Rates = Partial<Record<SpendCategory, number>>;
+export interface Card {
+  accountId: string;
+  rates: Rates;
+  capCategory: SpendCategory | null;
+  capAmount: number | null;
+}
+export interface Snapshot {
+  date: string;
+  net: number;
+}
+export interface AppData {
+  env: 'mock' | 'sandbox' | 'production';
+  today: string;
+  timezone: string;
+  slotsUsed: number;
+  items: Item[];
+  accounts: Account[];
+  transactions: Transaction[];
+  snapshots: Snapshot[];
+  cards: Card[];
+}
+/** What the server sends: rows as arrays, which is smaller and quicker for the server to make. */
+export type TransactionRow = [string, string, string, string, number, Category, 0 | 1, 0 | 1, 0 | 1];
