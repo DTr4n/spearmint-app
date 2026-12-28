@@ -27,13 +27,14 @@ Made-up and Sandbox data share one local database. Delete the `.wrangler` folder
 
 ## Put it online
 
-The app refuses every request until Cloudflare Access is in front of it, so nothing is exposed part-way through.
+The app refuses every data request until Cloudflare Access is in front of it, so nothing is exposed part-way through.
 
 1. `npx wrangler login`
 2. `npx wrangler d1 create spearmint`, then put the id it prints in `wrangler.jsonc`.
 3. `npm run deploy`
 4. Add each secret with `npx wrangler secret put NAME`: `PLAID_CLIENT_ID`, `PLAID_SECRET`, `TOKEN_KEY`, and `ALLOWED_EMAIL` (your email, as a second check).
-5. In the Cloudflare dashboard, open the Worker's **Access** tab, protect all traffic, and allow only your email.
+5. In the Cloudflare dashboard, open the Worker's **Access** tab, protect all traffic, and allow only your email. If there is no Access tab, use **Settings → Domains & Routes → workers.dev → Enable Cloudflare Access**.
+6. In `wrangler.jsonc`, set `ACCESS_TEAM` to your team's address (`https://NAME.cloudflareaccess.com`) and `ACCESS_AUD` to the app's audience tag, then deploy again. Neither is secret. The app uses them to check Cloudflare's signature on every request.
 
 Keep a copy of `TOKEN_KEY` in a password manager. If it is lost, every bank has to be connected again, and that uses up more of Plaid's logins.
 

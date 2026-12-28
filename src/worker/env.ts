@@ -7,6 +7,9 @@ export interface Env {
   PLAID_REDIRECT_URI?: string;
   /** 32 random bytes in base64. Losing it means signing in to every bank again. */
   TOKEN_KEY?: string;
+  /** Cloudflare Access sign-in: the team's address (https://name.cloudflareaccess.com) and this app's audience tag. Not secret. */
+  ACCESS_TEAM?: string;
+  ACCESS_AUD?: string;
   /** Optional second check on top of the Cloudflare Access policy. */
   ALLOWED_EMAIL?: string;
   DEV_OPEN?: string;

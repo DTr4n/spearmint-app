@@ -1,5 +1,6 @@
 import { isCategory, isSpend } from '../shared/categories';
 import { addDays, addMonths, isTimeZone, todayIn } from '../shared/dates';
+import { signedIn } from './access';
 import { open, seal } from './crypto';
 import type { Env } from './env';
 import { breakMockLogin, MOCK_BANKS } from './mockPlaid';
@@ -20,15 +21,13 @@ const raw = (body: string, status = 200) =>
   new Response(body, { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
 
 /** Cloudflare Access must have signed the person in. Without it every request is refused. */
-async function checkAccess(req: Request, env: Env, ctx: ExecutionContext) {
+async function checkAccess(req: Request, env: Env) {
   const host = new URL(req.url).hostname;
   if (env.DEV_OPEN === '1' && (host === 'localhost' || host === '127.0.0.1')) return;
-  const access = ctx.access;
-  if (!access) throw new Refused(403, 'Turn on Cloudflare Access for this app first.');
-  if (env.ALLOWED_EMAIL) {
-    const who = await access.getIdentity();
-    if (who?.email?.toLowerCase() !== env.ALLOWED_EMAIL.toLowerCase()) throw new Refused(403, 'This app is private.');
-  }
+  if (!env.ACCESS_TEAM || !env.ACCESS_AUD) throw new Refused(403, 'Turn on Cloudflare Access for this app first.');
+  const who = await signedIn(req, env);
+  if (!who) throw new Refused(403, 'Sign in again to open Spearmint.');
+  if (env.ALLOWED_EMAIL && who.email?.toLowerCase() !== env.ALLOWED_EMAIL.toLowerCase()) throw new Refused(403, 'This app is private.');
 }
 
 /** Refuses changes sent by other websites the person has open. */
@@ -263,7 +262,7 @@ async function handle(req: Request, env: Env): Promise<Response> {
 export default {
   async fetch(req, env, ctx) {
     try {
-      await checkAccess(req, env, ctx);
+      await checkAccess(req, env);
       await prepareDatabase(env.DB);
       return await handle(req, env);
     } catch (e) {

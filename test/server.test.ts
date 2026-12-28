@@ -26,7 +26,7 @@ beforeEach(async () => {
   await env.DB.batch(['items', 'accounts', 'transactions', 'balances', 'cards', 'settings'].map((t) => env.DB.prepare('DELETE FROM ' + t)));
 });
 
-const send = (method: string, path: string, body?: unknown, opts: { host?: string; headers?: object; access?: unknown; env?: Partial<Env> } = {}) =>
+const send = (method: string, path: string, body?: unknown, opts: { host?: string; headers?: object; env?: Partial<Env> } = {}) =>
   app.fetch!(
     new Request(`http://${opts.host ?? 'localhost'}/api/${path}`, {
       method,
@@ -34,7 +34,7 @@ const send = (method: string, path: string, body?: unknown, opts: { host?: strin
       body: method === 'GET' ? undefined : JSON.stringify(body ?? {}),
     }) as never,
     { ...env, ...opts.env },
-    { access: opts.access, waitUntil() {}, passThroughOnException() {} } as never,
+    { waitUntil() {}, passThroughOnException() {} } as never,
   );
 const call = async <T = Record<string, unknown>>(method: string, path: string, body?: unknown) => {
   const r = await send(method, path, body);
@@ -52,11 +52,39 @@ const data = () => call<Data>('GET', 'data');
 test('refuses everyone who has not come through Cloudflare Access', async () => {
   expect((await send('GET', 'data', undefined, { host: 'spearmint.example.workers.dev' })).status).toBe(403);
   expect((await send('GET', 'data', undefined, { env: { DEV_OPEN: undefined } })).status).toBe(403);
-  const access = { aud: 'x', getIdentity: async () => ({ email: 'Me@example.com' }) };
-  const at = (ALLOWED_EMAIL?: string) => send('GET', 'data', undefined, { host: 'spearmint.example.workers.dev', access, env: { ALLOWED_EMAIL } });
-  expect((await at()).status).toBe(200);
-  expect((await at('me@example.com')).status).toBe(200);
-  expect((await at('someone@example.com')).status).toBe(403);
+
+  const rsa = { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' };
+  const pair = () => crypto.subtle.generateKey({ ...rsa, modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]) }, true, ['sign', 'verify']) as Promise<CryptoKeyPair>;
+  const [real, fake] = await Promise.all([pair(), pair()]);
+  const jwk = { ...(await crypto.subtle.exportKey('jwk', real.publicKey) as JsonWebKey), kid: 'k1' };
+  const loads = vi.fn(async () => Response.json({ keys: [jwk] }));
+  vi.stubGlobal('fetch', loads);
+  const team = 'https://team.cloudflareaccess.com';
+  const b64 = (b: ArrayBuffer | string) => Buffer.from(b as string).toString('base64url');
+  const token = async (claims = {}, head = {}, key = real.privateKey) => {
+    const now = Math.floor(Date.now() / 1000);
+    const t = b64(JSON.stringify({ alg: 'RS256', kid: 'k1', ...head })) + '.' + b64(JSON.stringify({ iss: team, aud: ['app'], email: 'Me@example.com', exp: now + 600, nbf: now, ...claims }));
+    return t + '.' + b64(await crypto.subtle.sign(rsa, key, new TextEncoder().encode(t)));
+  };
+  const at = async (jwt?: string, more: Partial<Env> = {}) =>
+    (await send('GET', 'data', undefined, { host: 'spearmint.example.workers.dev', headers: jwt ? { 'cf-access-jwt-assertion': jwt } : {}, env: { ACCESS_TEAM: team, ACCESS_AUD: 'app', ...more } })).status;
+  const good = await token();
+  expect(await at(good)).toBe(200);
+  expect(await at(good, { ALLOWED_EMAIL: 'me@example.com' })).toBe(200);
+  expect(await at(good, { ALLOWED_EMAIL: 'someone@example.com' })).toBe(403);
+  expect(await at(good, { ACCESS_AUD: undefined })).toBe(403);
+  expect(await at()).toBe(403);
+  expect(await at('nonsense')).toBe(403);
+  expect(await at(await token({}, {}, fake.privateKey))).toBe(403);
+  expect(await at(await token({ aud: ['other'] }))).toBe(403);
+  expect(await at(await token({ iss: 'https://evil.cloudflareaccess.com' }))).toBe(403);
+  expect(await at(await token({ exp: Math.floor(Date.now() / 1000) - 5 }))).toBe(403);
+  expect(await at(await token({}, { alg: 'none' }))).toBe(403);
+  expect(await at(await token({}, { kid: 'k2' }))).toBe(403);
+  const [h, , sig] = good.split('.');
+  expect(await at(`${h}.${b64(JSON.stringify({ iss: team, aud: ['app'], exp: 9e9 }))}.${sig}`)).toBe(403);
+  // The keys are kept, so bad requests don't make the app fetch them each time.
+  expect(loads).toHaveBeenCalledTimes(1);
 });
 
 test('refuses changes sent from another website', async () => {
