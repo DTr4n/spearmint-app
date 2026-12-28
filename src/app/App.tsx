@@ -8,11 +8,13 @@ import { monthOf, ratedCards, shiftMonth, type SliceKey } from './model';
 import { Recap } from './Recap';
 import { Spending } from './Spending';
 import { StoreContext, type DialogName, type Store, type View } from './store';
-import { Icon, Leaf, type IconName } from './ui';
+import { Icon, type IconName } from './icons';
+import { pickName } from './Identify';
+import { Leaf } from './ui';
 import { when, Worth } from './Worth';
 
 const TABS: [View, string, IconName][] = [
-  ['home', 'Home', 'rent'],
+  ['home', 'Home', 'home'],
   ['spending', 'Spending', 'flow'],
   ['worth', 'Net worth', 'worth'],
   ['cards', 'Cards', 'cards'],
@@ -21,6 +23,7 @@ const startDark = () => {
   const saved = localStorage.getItem('spearmint-theme');
   return saved ? saved === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
 };
+const greeting = (h = new Date().getHours()) => (h < 5 ? 'Good evening' : h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening');
 const message = (e: unknown) => (e instanceof Error ? e.message : 'Something went wrong. Try again.');
 interface Toast {
   text: string;
@@ -71,7 +74,7 @@ export function App() {
   useEffect(first, [first]);
   useEffect(() => {
     document.documentElement.classList.toggle('dark', dark);
-    document.querySelector('meta[name=theme-color]')?.setAttribute('content', dark ? '#0a120f' : '#f1f7f3');
+    document.querySelector('meta[name=theme-color]')?.setAttribute('content', dark ? '#08110d' : '#eef5f1');
   }, [dark]);
 
   const run = useCallback(
@@ -175,15 +178,36 @@ export function App() {
       view,
       focus,
       go: (v, f) => { setView(v); setFocus(f ?? null); setToast(null); main.current?.scrollTo(0, 0); },
-      updateTransaction(t, change, text) {
-        const before = { category: t.category, reviewed: t.reviewed };
-        const send = (c: typeof change) => {
-          patch(t.id, c);
-          return api('PATCH', 'transactions/' + encodeURIComponent(t.id), c);
-        };
-        say({ text, undo: () => { say(null); send(before).catch((e) => { patch(t.id, change); say({ text: message(e) }); }); } });
-        send(change).catch((e) => { patch(t.id, before); say({ text: message(e) }); });
+      approve(t) {
+        patch(t.id, { reviewed: true });
+        const url = 'transactions/' + encodeURIComponent(t.id);
+        say({ text: t.name + ' reviewed', undo: () => { say(null); patch(t.id, { reviewed: false }); api('PATCH', url, { reviewed: false }).catch((e) => { patch(t.id, { reviewed: true }); say({ text: message(e) }); }); } });
+        api('PATCH', url, { reviewed: true }).catch((e) => { patch(t.id, { reviewed: false }); say({ text: message(e) }); });
       },
+      async identify(t, { name, category, always }) {
+        const id = encodeURIComponent(t.id);
+        type Before = { transaction: object; rule: { category: string; name: string | null } | null };
+        try {
+          let undo: () => Promise<unknown>;
+          if (always) {
+            const before = await api<Before>('PUT', 'rules/' + id, { name, category });
+            undo = async () => {
+              await (before.rule ? api('PUT', 'rules/' + id, before.rule) : api('DELETE', 'rules/' + id));
+              await api('PATCH', 'transactions/' + id, before.transaction);
+            };
+          } else {
+            const { before } = await api<{ before: object }>('PATCH', 'transactions/' + id, { name, category, reviewed: true });
+            undo = () => api('PATCH', 'transactions/' + id, before);
+          }
+          await reload();
+          say({ text: `Saved as ${name ?? pickName(category)}`, undo: () => { say(null); void run(undo); } });
+          return true;
+        } catch (e) {
+          say({ text: message(e) });
+          return false;
+        }
+      },
+      forget: (t) => void run(() => api('DELETE', 'rules/' + encodeURIComponent(t.id)), `Spearmint won't remember ${t.name} any more`),
       saveCard(card) {
         const before = data.cards;
         setData((d) => d && { ...d, cards: [...d.cards.filter((c) => c.accountId !== card.accountId), card] });
@@ -196,7 +220,7 @@ export function App() {
       open: setDialog,
     };
     return store;
-  }, [data, month, slice, view, focus, syncing, run, say, link, sync]);
+  }, [data, month, slice, view, focus, syncing, run, say, link, sync, reload]);
 
   const shell = 'app' + (dark ? ' dark' : '');
   if (!store || !data)
@@ -250,7 +274,7 @@ export function App() {
               <div className="brand"><Leaf size={26} />Spearmint</div>
               {TABS.map(([v, label, icon]) => (
                 <button key={v} className={'nav' + (v === view ? ' on' : '')} aria-current={v === view ? 'page' : undefined} onClick={() => store.go(v)}>
-                  <Icon name={icon} size={19} />
+                  <Icon name={icon} size={20} />
                   <span>{label}</span>
                 </button>
               ))}
@@ -267,18 +291,18 @@ export function App() {
                 </div>
                 <div className="top">
                   <div>
-                    <h1>{TABS.find(([v]) => v === view)![1]}</h1>
+                    <h1>{view === 'home' ? greeting() : TABS.find(([v]) => v === view)![1]}</h1>
                     <p className="m" style={{ marginTop: 3 }} role="status">{stamp}</p>
                   </div>
                   <div className="acts">
-                    {view === 'home' && <button className="bt" onClick={() => setRecap(true)}><Icon name="play" size={15} />Recap</button>}
+                    {view === 'home' && <button className="bt recapbtn" aria-label="Recap" onClick={() => setRecap(true)}><Icon name="recap" size={16} /><span>Recap</span></button>}
                     {data.items.length > 0 && <button className="bt sq" aria-label="Update accounts now" title="Update accounts now" disabled={!!syncing} onClick={store.syncAll}><Icon name="refresh" className={syncing ? 'spin' : undefined} /></button>}
                     <button className="bt sq" aria-label={dark ? 'Switch to light' : 'Switch to dark'} onClick={() => { localStorage.setItem('spearmint-theme', dark ? 'light' : 'dark'); setDark(!dark); }}>
                       <Icon name={dark ? 'sun' : 'moon'} />
                     </button>
                   </div>
                 </div>
-                {view === 'home' ? <Home /> : view === 'spending' ? <Spending /> : view === 'worth' ? <Worth /> : <Cards />}
+                <div className="page" key={view}>{view === 'home' ? <Home /> : view === 'spending' ? <Spending /> : view === 'worth' ? <Worth /> : <Cards />}</div>
               </div>
             </main>
           </div>

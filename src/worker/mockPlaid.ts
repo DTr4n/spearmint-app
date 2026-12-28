@@ -90,6 +90,11 @@ function history(today: string) {
     if (rnd() > 0.95) add(date, 'Main St Pharmacy', 'MEDICAL_PHARMACIES_AND_SUPPLEMENTS', 9 + rnd() * 24, from(['quarter', 'everyday']));
     if (rnd() > 0.95) add(date, from(['Hardware Depot', 'Haircut', 'Bookshop']), 'GENERAL_SERVICES_OTHER_GENERAL_SERVICES', 16 + rnd() * 40, 'everyday');
     if (rnd() > 0.985) add(date, from(['Coastal Airlines', 'Harborview Hotel']), 'TRAVEL_FLIGHTS', 220 + rnd() * 120, 'everyday');
+    // Purchases the bank can't explain, as real banks also send.
+    if (n % 17 === 5) add(date, `SQ *MKV ${1000 + n} PORTLAND`, 'OTHER_OTHER', 14 + (n % 9), 'everyday');
+    if (n % 41 === 9) add(date, `POS PUR ${7000 + n} LB TRADING CO`, 'OTHER_OTHER', 38 + (n % 23), 'table');
+    if (n % 11 === 3) add(date, 'City Rides', 'TRANSPORTATION_TAXIS_AND_RIDE_SHARES', 11 + (n % 8), 'everyday');
+    if (n % 45 === 20) add(date, 'Orpheum Theater', 'ENTERTAINMENT_SPORTING_EVENTS_AMUSEMENT_PARKS_AND_MUSEUMS', 46, 'table');
     if (rnd() > 0.98) add(date, 'Sent to Sam', 'TRANSFER_OUT_TRANSFER_OUT_FROM_APPS', 12 + rnd() * 30, 'chk');
   }
   cache = { today, all };

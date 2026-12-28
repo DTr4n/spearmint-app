@@ -68,9 +68,9 @@ export function saveTransactions(env: Env, page: Pick<SyncResponse, 'added' | 'm
   if (rows.length)
     statements.push(
       env.DB.prepare(
-        `INSERT INTO transactions (id, account_id, date, name, amount, category, plaid_category, pending, reviewed, user_category)
+        `INSERT INTO transactions (id, account_id, date, name, amount, category, plaid_category, pending, reviewed, user_category, user_name)
          SELECT r.value ->> 0, r.value ->> 1, r.value ->> 2, r.value ->> 3, r.value ->> 4, r.value ->> 5, r.value ->> 6, r.value ->> 7,
-                max(r.value ->> 8, coalesce(p.reviewed, 0)), p.user_category
+                max(r.value ->> 8, coalesce(p.reviewed, 0)), p.user_category, p.user_name
          FROM json_each(?1) r LEFT JOIN transactions p ON p.id = r.value ->> 9 WHERE true
          ON CONFLICT (id) DO UPDATE SET account_id = excluded.account_id, date = excluded.date, name = excluded.name,
            amount = excluded.amount, category = excluded.category, plaid_category = excluded.plaid_category, pending = excluded.pending`,

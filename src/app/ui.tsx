@@ -1,40 +1,9 @@
-import { useEffect, useRef, type PointerEvent, type ReactNode } from 'react';
+import type React from 'react';
+import { useEffect, useId, useRef, useState, type PointerEvent, type ReactNode } from 'react';
+import { Icon, type IconName } from './icons';
 import type { Category } from '../shared/categories';
 import { isSpend } from '../shared/categories';
 import { SLICES, sliceOf, type SliceKey } from './model';
-
-const PATHS = {
-  rent: 'M4 11l8-7 8 7v9h-5v-6H9v6H4z',
-  online: 'M5 8h14l1 12H4zM9 8V7a3 3 0 0 1 6 0v1',
-  groceries: 'M3 10h18l-2 10H5zM8 10l3-6M16 10l-3-6',
-  dining: 'M7 3v18M4 3v5a3 3 0 0 0 6 0V3M17 21V3c-3 2-4 6-3 10h3',
-  travel: 'M21 3L3 10l7 3 3 8zM10 13l5-5',
-  bills: 'M13 2L5 14h6l-1 8 8-12h-6z',
-  gas: 'M12 3c4 5 6 8 6 11a6 6 0 0 1-12 0c0-3 2-6 6-11z',
-  other: 'M12 3l2.6 6 6.4.6-4.8 4.3 1.4 6.4L12 17l-5.6 3.3 1.4-6.400L3 9.600l6.400-.6z',
-  streaming: 'M7 4l13 8-13 8z',
-  drugstore: 'M9 3h6v6h6v6h-6v6H9v-6H3V9h6z',
-  income: 'M12 20V5M5 12l7-7 7 7',
-  transfer: 'M4 8h15l-4-4M20 16H5l4 4',
-  left: 'M5 12l5 5L20 7',
-  rest: 'M5 12h.01M12 12h.01M19 12h.01',
-  prev: 'M15 5l-7 7 7 7',
-  next: 'M9 5l7 7-7 7',
-  play: 'M8 5l11 7-11 7z',
-  sun: 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.500 1.500M17.500 17.500L19 19M5 19l1.500-1.500M17.500 6.500L19 5',
-  moon: 'M20 14.500A8.500 8.500 0 1 1 9.500 4a7 7 0 0 0 10.500 10.500z',
-  refresh: 'M20 11a8 8 0 0 0-14.500-4L3 9.500M3 4v5.500h5.500M4 13a8 8 0 0 0 14.500 4l2.500-2.500M21 20v-5.500h-5.500',
-  plus: 'M12 5v14M5 12h14',
-  flow: 'M3 6c9 0 9 12 18 12M3 12h18M3 18c9 0 9-12 18-12',
-  worth: 'M3 17l6-6 4 4 8-9M15 6h6v6',
-  cards: 'M3 6h18v12H3zM3 10h18M7 15h4',
-};
-export type IconName = keyof typeof PATHS;
-export const Icon = ({ name, size = 17, className }: { name: IconName; size?: number; className?: string }) => (
-  <svg className={className} aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-    <path d={PATHS[name]} />
-  </svg>
-);
 
 export const Leaf = ({ size }: { size: number }) => (
   <svg aria-hidden="true" width={size} height={size} viewBox="6 8 84 84">
@@ -51,14 +20,34 @@ export function colorOf(c: Category | SliceKey) {
   if (c === 'rest' || c === 'transfer') return 'var(--c8)';
   return `var(--c${SLICES.indexOf(isSpend(c) ? sliceOf(c) : c) + 1})`;
 }
-export const CategoryIcon = ({ of, size }: { of: Category | SliceKey; size?: number }) => {
-  const c = colorOf(of);
-  return (
-    <span className="ic" style={{ background: `color-mix(in srgb, ${c} 15%, var(--card))`, color: `color-mix(in srgb, ${c} 72%, var(--ink))`, width: size, height: size }}>
-      <Icon name={of} />
-    </span>
-  );
-};
+/** An icon on a soft square of its own color. */
+export const Tile = ({ icon, color = 'var(--mute)', size = 36 }: { icon: IconName; color?: string; size?: number }) => (
+  <span className="ic" style={{ '--c': color, width: size, height: size, borderRadius: size * 0.31 } as React.CSSProperties}>
+    <Icon name={icon} size={Math.round(size * 0.5)} />
+  </span>
+);
+export const CategoryIcon = ({ of, unsure, size }: { of: Category | SliceKey; unsure?: boolean; size?: number }) => (
+  <Tile icon={unsure ? 'unknown' : of} color={unsure ? 'var(--ask)' : colorOf(of)} size={size} />
+);
+
+/** Counts smoothly to a new number, so a change is easy to notice. */
+export function useCount(value: number) {
+  const [shown, setShown] = useState(value);
+  const from = useRef(0);
+  useEffect(() => {
+    const start = from.current;
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches || start === value) return void setShown((from.current = value));
+    const t0 = performance.now();
+    let frame = requestAnimationFrame(function step(t) {
+      const p = Math.min(1, Math.max(0, (t - t0) / 650));
+      from.current = p === 1 ? value : Math.round(start + (value - start) * (1 - (1 - p) ** 4));
+      setShown(from.current);
+      if (p < 1) frame = requestAnimationFrame(step);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [value]);
+  return shown;
+}
 
 export const More = ({ children, onClick }: { children: ReactNode; onClick(): void }) => (
   <button className="lk" onClick={onClick}>
@@ -82,11 +71,14 @@ export function Segments<T extends string | number>({ label, value, options, onP
     </div>
   );
 }
-export const Stat = ({ label, value, size = 26 }: { label: string; value: string; size?: number }) => (
-  <div>
-    <span className="m">{label}</span>
-    <div className="d n" style={{ fontSize: size, marginTop: 3 }}>
-      {value}
+export const Stat = ({ label, value, size = 26, icon, color }: { label: string; value: string; size?: number; icon?: IconName; color?: string }) => (
+  <div className="stat">
+    {icon && <Tile icon={icon} color={color} size={40} />}
+    <div>
+      <span className="m">{label}</span>
+      <div className="d n" style={{ fontSize: size, marginTop: 3 }}>
+        {value}
+      </div>
     </div>
   </div>
 );
@@ -101,8 +93,8 @@ export function Dialog({ title, onClose, children }: { title: string; onClose():
       <div className="form">
         <div className="hd">
           <h2 style={{ fontSize: 19 }}>{title}</h2>
-          <button className="bt" onClick={() => ref.current?.close()}>
-            Close
+          <button className="bt sq" aria-label="Close" onClick={() => ref.current?.close()}>
+            <Icon name="close" />
           </button>
         </div>
         {children}
@@ -110,6 +102,16 @@ export function Dialog({ title, onClose, children }: { title: string; onClose():
     </dialog>
   );
 }
+
+/** The fill under a line, strongest near the line. */
+export const Fade = ({ id }: { id: string }) => (
+  <defs>
+    <linearGradient id={id} x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stopColor="var(--green)" stopOpacity=".26" />
+      <stop offset="1" stopColor="var(--green)" stopOpacity="0" />
+    </linearGradient>
+  </defs>
+);
 
 export interface Mark {
   /** 0 to 100 */
@@ -129,6 +131,7 @@ export function LineChart(p: {
 }) {
   const d = (pts: [number, number][]) => (pts.length ? 'M' + pts.map(([x, y]) => x.toFixed(2) + ' ' + y.toFixed(2)).join('L') : 'M0 0');
   const last = p.line.length - 1;
+  const id = useId();
   const [x, y] = p.line[p.hover != null && p.hover <= last ? p.hover : last];
   const move = (e: PointerEvent<HTMLDivElement>) => {
     const b = e.currentTarget.getBoundingClientRect();
@@ -148,9 +151,10 @@ export function LineChart(p: {
           </div>
         ))}
         <svg viewBox="0 0 100 100" preserveAspectRatio="none" role="img" aria-label={p.label}>
-          {last > 0 && <path d={`${d(p.line)}L${p.line[last][0]} 100L${p.line[0][0]} 100Z`} fill="var(--tint)" opacity=".7" />}
+          <Fade id={id} />
+          {last > 0 && <path className="area" d={`${d(p.line)}L${p.line[last][0]} 100L${p.line[0][0]} 100Z`} fill={`url(#${id})`} />}
           {p.compare && <path d={d(p.compare)} fill="none" stroke="var(--mute)" strokeWidth="1.5" strokeDasharray="4 4" vectorEffect="non-scaling-stroke" />}
-          <path d={d(p.line)} fill="none" stroke="var(--green)" strokeWidth="2" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+          <path d={d(p.line)} fill="none" stroke="var(--green)" strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
         </svg>
         {p.hover != null && <div className="hair" style={{ left: x + '%' }} />}
         <div className="dot" style={{ left: x + '%', top: y + '%' }} />
@@ -166,8 +170,11 @@ export function LineChart(p: {
   );
 }
 
-const CARD_COLORS = ['#0f4a38', '#9a4326', '#2f3a5c', '#5b3a63', '#7a5a12', '#30525c'];
-export const cardColor = (i: number) => CARD_COLORS[i % CARD_COLORS.length];
+const CARD_COLORS = [['#17705a', '#08302a'], ['#c25f38', '#6b2715'], ['#4a5a94', '#1d2442'], ['#8a5798', '#3b2342'], ['#a57d22', '#523a08'], ['#457886', '#1c343b']];
+export const cardColor = (i: number) => {
+  const [a, b] = CARD_COLORS[i % CARD_COLORS.length];
+  return `radial-gradient(120% 140% at 12% -10%, rgba(255,255,255,.22), transparent 46%), linear-gradient(135deg, ${a}, ${b})`;
+};
 export const ChipArt = () => (
   <svg aria-hidden="true" width="32" height="24" viewBox="0 0 32 24">
     <rect x=".5" y=".5" width="31" height="23" rx="4.5" fill="#e9dcb8" />

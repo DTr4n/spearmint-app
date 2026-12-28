@@ -5,7 +5,7 @@ import { addMonths, todayIn } from '../src/shared/dates';
 import type { Account, AppData, Transaction } from '../src/shared/types';
 
 let n = 0;
-const tx = (date: string, amount: number, category: Category, name = 'Shop', accountId = 'card'): Transaction => ({ id: 't' + n++, accountId, date, name, amount, category, pending: false, reviewed: true, unsure: false });
+const tx = (date: string, amount: number, category: Category, name = 'Shop', accountId = 'card'): Transaction => ({ id: 't' + n++, accountId, date, name, amount, category, pending: false, reviewed: true, unsure: false, original: null, remembered: false });
 const acct = (o: Partial<Account>): Account => ({ id: 'card', itemId: 'i', name: 'Card', mask: null, group: 'card', subtype: null, balance: 0, available: null, limit: null, apr: null, dueDate: null, dueAmount: null, minDue: null, closed: false, ...o });
 const data = (o: Partial<AppData>): AppData => ({ env: 'mock', today: '2026-12-28', timezone: 'UTC', slotsUsed: 0, items: [], accounts: [], transactions: [], snapshots: [], cards: [], ...o });
 

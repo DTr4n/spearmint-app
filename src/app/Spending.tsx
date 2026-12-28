@@ -1,15 +1,18 @@
-import { useState } from 'react';
-import { categoryName, isSpend, SPEND_CATEGORIES, type Category } from '../shared/categories';
+import { useId, useState } from 'react';
+import { categoryName, isSpend } from '../shared/categories';
 import { daysInMonth } from '../shared/dates';
 import type { Transaction } from '../shared/types';
 import { MonthPicker, useFlow } from './Home';
 import { axisLabel, dayLabel, flowOf, monthName, monthOf, rankCards, rateNow, runningSpend, shiftMonth, shortMonth, sliceName, sliceOf, ticks, usd, type Slice, type SliceKey } from './model';
 import { useStore } from './store';
-import { CategoryIcon, Chip, colorOf, LineChart, Segments, Stat } from './ui';
+import { Icon } from './icons';
+import { Identify } from './Identify';
+import { CategoryIcon, colorOf, LineChart, Segments, Stat } from './ui';
 
 function FlowChart() {
   const { slice, setSlice } = useStore();
   const f = useFlow();
+  const id = useId();
   if (!f.total) return <p className="m">Nothing to show for this month yet.</p>;
   const hit = (k: SliceKey) => slice === k || (slice === 'rest' && f.rest.includes(k as Slice));
   const dim = f.full.some((p) => hit(p.key));
@@ -32,9 +35,17 @@ function FlowChart() {
   return (
     <div className="flow">
       <svg className="rb" aria-hidden="true" viewBox="0 0 100 100" preserveAspectRatio="none">
+        <defs>
+          {links.map((k) => (
+            <linearGradient key={k.key} id={id + k.key} gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="100" y2="0">
+              <stop offset="0" style={{ stopColor: 'var(--green)' }} />
+              <stop offset=".62" style={{ stopColor: colorOf(k.key) }} />
+            </linearGradient>
+          ))}
+        </defs>
         {links.map((k) => (
           <g key={k.key} style={{ fill: colorOf(k.key) }}>
-            <path d={k.d} style={{ opacity: dim ? (hit(k.key) ? 0.7 : 0.1) : 0.3 }} onClick={() => setSlice(slice === k.key ? null : k.key)} />
+            <path d={k.d} fill={`url(#${id + k.key})`} style={{ opacity: dim ? (hit(k.key) ? 0.75 : 0.1) : 0.38 }} onClick={() => setSlice(slice === k.key ? null : k.key)} />
             <path d={k.end} />
           </g>
         ))}
@@ -46,6 +57,7 @@ function FlowChart() {
       </div>
       {links.map((k) => (
         <button key={k.key} className={'flab' + (hit(k.key) ? ' on' : '')} style={{ top: k.y + '%' }} aria-pressed={hit(k.key)} onClick={() => setSlice(slice === k.key ? null : k.key)}>
+          <CategoryIcon of={k.key} size={28} />
           <span className="l">{sliceName(k.key)}</span>
           <span className="m n">{Math.round((k.value / f.total) * 100)}%</span>
           <span className="n">{usd(k.value)}</span>
@@ -127,8 +139,8 @@ function MonthsChart() {
             return (
               <button key={f.month} className={'mon' + (f.month === month ? ' on' : '')} aria-pressed={f.month === month} aria-label={label} title={label} onClick={() => setMonth(f.month)}>
                 <span className="bars">
-                  <i style={{ height: h(f.income), background: 'var(--mint)' }} />
-                  <i style={{ height: h(f.spent), background: 'var(--c2)' }} />
+                  <i style={{ height: h(f.income), background: 'linear-gradient(var(--mint), color-mix(in srgb, var(--mint) 70%, var(--green)))' }} />
+                  <i style={{ height: h(f.spent), background: 'linear-gradient(color-mix(in srgb, var(--c2) 82%, #fff), var(--c2))' }} />
                 </span>
                 {shortMonth(f.month)}
               </button>
@@ -141,9 +153,10 @@ function MonthsChart() {
 }
 
 function Row({ t, open, onToggle }: { t: Transaction; open: boolean; onToggle(): void }) {
-  const { data, cards, updateTransaction } = useStore();
+  const { data, cards } = useStore();
   const account = data.accounts.find((a) => a.id === t.accountId);
   const card = cards.find((c) => c.accountId === t.accountId && c.ready);
+  const kind = t.unsure ? <span className="bdg w" style={{ marginLeft: 0 }}>What was this?</span> : categoryName(t.category);
   let tip = `${t.amount < 0 ? 'Paid into' : 'Paid from'} ${account?.name ?? 'a closed account'}.`;
   if (t.category === 'transfer') tip += ' Not counted as income or spending.';
   else if (card && isSpend(t.category) && t.amount > 0) {
@@ -152,36 +165,27 @@ function Row({ t, open, onToggle }: { t: Transaction; open: boolean; onToggle():
     tip += ` Earned about ${usd((t.amount * rate) / 100, true)} cash back at ${rate}%.`;
     tip += best.rate > rate ? ` ${best.card.account.name} would have earned ${usd((t.amount * best.rate) / 100, true)}.` : ' That was your best card for it.';
   }
-  const options: Category[] = [...SPEND_CATEGORIES, 'income', 'transfer'];
-  const label = (c: Category) => (c === 'transfer' ? 'Not spending' : categoryName(c));
   return (
     <div>
       <button className="row" onClick={onToggle} aria-expanded={open}>
         <span className="txr">
-          <CategoryIcon of={t.category} />
+          <CategoryIcon of={t.category} unsure={t.unsure} />
           <span>
             <span className="t">
               {t.name}
               {t.pending && <span className="bdg">Pending</span>}
             </span>
-            <span className="m sm">{categoryName(t.category)}</span>
+            <span className="m sm">{kind}</span>
           </span>
-          <span className="m lg">{categoryName(t.category)}</span>
+          <span className="m lg">{kind}</span>
           <span className="m lg">{account?.name}</span>
           <span className="n" style={{ color: t.amount < 0 ? 'var(--green)' : undefined }}>{t.amount < 0 ? '+' + usd(-t.amount, true) : usd(t.amount, true)}</span>
         </span>
       </button>
       {open && (
         <div className="box">
-          <p>{tip}</p>
-          <span className="m">Change category</span>
-          <div className="chips">
-            {options.map((c) => (
-              <Chip key={c} on={c === t.category} onClick={() => c !== t.category && updateTransaction(t, { category: c, reviewed: true }, `${t.name} moved to ${label(c)}`)}>
-                {label(c)}
-              </Chip>
-            ))}
-          </div>
+          {!t.unsure && <p>{tip}</p>}
+          <Identify t={t} onDone={onToggle} />
         </div>
       )}
     </div>
@@ -194,9 +198,14 @@ function Transactions() {
   const [q, setQ] = useState('');
   const [open, setOpen] = useState<string | null>(null);
   const [limit, setLimit] = useState(25);
+  const [onlyUnknown, setOnlyUnknown] = useState(false);
   const filter = slice && slice !== 'left' ? slice : null;
   const text = q.trim().toLowerCase();
+  const unknown = data.transactions.filter((t) => t.unsure);
+  const asking = onlyUnknown && unknown.length > 0;
   const list = data.transactions.filter((t) => {
+    // Mystery purchases are shown together, whichever month they are from.
+    if (asking) return t.unsure && (!text || t.name.toLowerCase().includes(text));
     if (monthOf(t.date) !== month) return false;
     if (filter && !(isSpend(t.category) && (filter === 'rest' ? rest.includes(sliceOf(t.category)) : sliceOf(t.category) === filter))) return false;
     return !text || (t.name + ' ' + categoryName(t.category)).toLowerCase().includes(text);
@@ -211,16 +220,28 @@ function Transactions() {
         <h2>
           Transactions{' '}
           <span className="m" style={{ fontWeight: 400, marginLeft: 6 }}>
-            {list.length} in {monthName(month)}
+            {asking ? list.length + ' to identify' : `${list.length} in ${monthName(month)}`}
           </span>
         </h2>
-        {filter && (
-          <button className="chip on" aria-label="Clear category filter" onClick={() => setSlice(null)}>
-            {sliceName(filter)} ✕
-          </button>
-        )}
+        <div className="chips">
+          {filter && !asking && (
+            <button className="chip on" aria-label="Clear category filter" onClick={() => setSlice(null)}>
+              {sliceName(filter)}
+              <Icon name="close" size={15} />
+            </button>
+          )}
+          {unknown.length > 0 && (
+            <button className={'chip ask' + (asking ? ' on' : '')} aria-pressed={asking} onClick={() => { setOnlyUnknown(!asking); setOpen(null); setLimit(25); }}>
+              <Icon name={asking ? 'close' : 'unknown'} size={16} />
+              {asking ? 'Show the month' : unknown.length + ' to identify'}
+            </button>
+          )}
+        </div>
       </div>
-      <input type="search" aria-label="Search transactions" placeholder="Search by name or category" value={q} onChange={(e) => setQ(e.target.value)} />
+      <div className="search">
+        <Icon name="search" />
+        <input type="search" aria-label="Search transactions" placeholder="Search by name or category" value={q} onChange={(e) => setQ(e.target.value)} />
+      </div>
       <div>
         {[...days].map(([d, txs]) => {
           const sum = dayTotal(d);
@@ -261,9 +282,9 @@ export function Spending() {
           <Segments<'flow' | 'pace' | 'months'> label="Chart type" value={chart} onPick={setChart} options={[['flow', 'Flow'], ['pace', 'Pace'], ['months', 'Months']]} />
         </div>
         <div className="stats">
-          <Stat label="Income" value={usd(cur.income)} />
-          <Stat label="Spending" value={usd(cur.spent)} />
-          <Stat label={cur.left >= 0 ? 'Left over' : 'Overspent'} value={usd(Math.abs(cur.left))} />
+          <Stat label="Income" value={usd(cur.income)} icon="income" color="var(--c3)" />
+          <Stat label="Spending" value={usd(cur.spent)} icon="online" color="var(--c2)" />
+          <Stat label={cur.left >= 0 ? 'Left over' : 'Overspent'} value={usd(Math.abs(cur.left))} icon="left" color="var(--c1)" />
         </div>
         {chart === 'flow' ? <FlowChart /> : chart === 'pace' ? <PaceChart /> : <MonthsChart />}
       </section>

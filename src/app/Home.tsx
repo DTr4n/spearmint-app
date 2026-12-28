@@ -1,9 +1,11 @@
-import { useState } from 'react';
-import { categoryName, SPEND_CATEGORIES, type SpendCategory } from '../shared/categories';
+import { useId, useState } from 'react';
+import { categoryName, type SpendCategory } from '../shared/categories';
 import type { Group } from '../shared/types';
 import { comingUp, flowOf, monthName, monthOf, netHistory, partsOf, partValue, rankCards, shiftMonth, shortDate, shortMonth, sliceName, toReview, totals, usd, type Slice, type SliceKey } from './model';
 import { useStore } from './store';
-import { cardColor, CategoryIcon, Chip, ChipArt, colorOf, Icon, More } from './ui';
+import { groupIcon, Icon } from './icons';
+import { Identify } from './Identify';
+import { cardColor, CategoryIcon, Chip, ChipArt, colorOf, Dialog, Fade, More, Tile, useCount } from './ui';
 
 export const GROUPS: [Group, string][] = [
   ['cash', 'Cash'],
@@ -12,6 +14,8 @@ export const GROUPS: [Group, string][] = [
   ['loan', 'Loans'],
   ['other', 'Other'],
 ];
+
+export const GROUP_COLOR: Record<Group, string> = { cash: 'var(--c3)', card: 'var(--c1)', investment: 'var(--c7)', loan: 'var(--c2)', other: 'var(--c4)' };
 
 export function MonthPicker({ heading }: { heading?: boolean }) {
   const { month, setMonth, firstMonth, data } = useStore();
@@ -47,6 +51,8 @@ function CashFlow() {
   const hit = (k: SliceKey) => sel === k || (sel === 'rest' && f.rest.includes(k as Slice)) || (k === 'rest' && f.rest.includes(sel as Slice));
   const pick = (k: SliceKey) => setSlice(slice === k ? null : k);
   const value = sel ? partValue(f.cur, sel, f.rest) : Math.abs(f.cur.left);
+  const shown = useCount(value);
+  const id = useId();
   let used = 0;
   return (
     <section className="card">
@@ -61,6 +67,17 @@ function CashFlow() {
       ) : (
         <div className="ringrow">
           <div className="ring">
+            <svg aria-hidden="true" viewBox="0 0 100 100">
+              <defs>
+                {f.ring.map((p) => (
+                  <linearGradient key={p.key} id={id + p.key} gradientUnits="userSpaceOnUse" x1="10" y1="0" x2="90" y2="100">
+                    <stop offset="0" style={{ stopColor: `color-mix(in srgb, ${colorOf(p.key)} 78%, #fff)` }} />
+                    <stop offset="1" style={{ stopColor: colorOf(p.key) }} />
+                  </linearGradient>
+                ))}
+              </defs>
+              <circle className="track" cx="50" cy="50" r="44" />
+            </svg>
             {f.ring.map((p) => {
               const share = (p.value / f.total) * 100;
               const off = -used;
@@ -69,14 +86,14 @@ function CashFlow() {
                 <svg key={p.key} aria-hidden="true" viewBox="0 0 100 100">
                   <circle
                     cx="50" cy="50" r="44" pathLength="100" transform="rotate(-90 50 50)" onClick={() => pick(p.key)}
-                    style={{ stroke: colorOf(p.key), strokeWidth: hit(p.key) ? 11 : 9, opacity: sel && !hit(p.key) ? 0.28 : 1, strokeDasharray: `${Math.max(0.3, share - (f.ring.length > 1 ? 0.6 : 0)).toFixed(2)} 100`, strokeDashoffset: off.toFixed(2) }}
+                    style={{ stroke: `url(#${id + p.key})`, strokeWidth: hit(p.key) ? 13 : 10.5, opacity: sel && !hit(p.key) ? 0.28 : 1, strokeDasharray: `${Math.max(0.3, share - (f.ring.length > 1 ? 0.8 : 0)).toFixed(2)} 100`, strokeDashoffset: off.toFixed(2) }}
                   />
                 </svg>
               );
             })}
             <div className="mid" aria-live="polite">
               <span className="m">{sel ? sliceName(sel) : f.cur.left >= 0 ? 'Left over' : 'Overspent'}</span>
-              <span className="d n">{usd(value)}</span>
+              <span className="d n">{usd(shown)}</span>
               <span className="m">{sel && f.cur.income > 0 ? Math.round((value / f.cur.income) * 100) + '% of income' : 'of ' + usd(f.cur.income) + ' in'}</span>
             </div>
           </div>
@@ -110,6 +127,8 @@ function CashFlow() {
 function NetWorthCard() {
   const { data, go } = useStore();
   const { net } = totals(data.accounts);
+  const shown = useCount(net);
+  const id = useId();
   const h = netHistory(data.snapshots, data.today, net, 12);
   const start = [...h].reverse().find((s) => monthOf(s.date) < monthOf(data.today));
   const diff = start ? net - start.net : 0;
@@ -117,13 +136,13 @@ function NetWorthCard() {
   const hi = Math.max(...h.map((s) => s.net));
   const pts = h.map((s, i) => `${((i / Math.max(1, h.length - 1)) * 100).toFixed(2)} ${(hi === lo ? 50 : 88 - ((s.net - lo) / (hi - lo)) * 76).toFixed(2)}`).join('L');
   return (
-    <section className="card" style={{ overflow: 'hidden' }}>
+    <section className="card hero" style={{ overflow: 'hidden' }}>
       <div className="hd">
         <h2>Net worth</h2>
         <More onClick={() => go('worth')}>Details</More>
       </div>
       <div>
-        <div className="d n" style={{ fontSize: 32 }}>{usd(net)}</div>
+        <div className="d n" style={{ fontSize: 38 }}>{usd(shown)}</div>
         <p className="m" style={{ marginTop: 6 }}>
           {start ? `${diff < 0 ? 'Down' : 'Up'} ${usd(Math.abs(diff))} since ${shortDate(start.date)}` : 'Your trend line builds up from here, one day at a time.'}
         </p>
@@ -131,8 +150,9 @@ function NetWorthCard() {
       {h.length > 1 && (
         <div style={{ position: 'relative', flex: 1, minHeight: 84, margin: '0 calc(var(--p) * -1) calc(var(--p) * -1)' }}>
           <svg aria-hidden="true" viewBox="0 0 100 100" preserveAspectRatio="none" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }}>
-            <path d={`M${pts}L100 100L0 100Z`} fill="var(--tint)" />
-            <path d={'M' + pts} fill="none" stroke="var(--green)" strokeWidth="2" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+            <Fade id={id} />
+            <path className="area" d={`M${pts}L100 100L0 100Z`} fill={`url(#${id})`} />
+            <path d={'M' + pts} fill="none" stroke="var(--green)" strokeWidth="2.5" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
           </svg>
         </div>
       )}
@@ -141,48 +161,42 @@ function NetWorthCard() {
 }
 
 function Review() {
-  const { data, updateTransaction } = useStore();
+  const { data, approve } = useStore();
   const [editing, setEditing] = useState<string | null>(null);
   const queue = toReview(data.transactions);
   const t = queue[0];
   return (
     <section className="card">
       <div className="hd">
-        <h2>To review</h2>
+        <h2>{t?.unsure ? 'What was this?' : 'To review'}</h2>
         <span className="m">{t && queue.length + (queue.length === 1 ? ' purchase' : ' purchases')}</span>
       </div>
       {!t ? (
-        <p className="m">You're all caught up. New purchases will appear here for a quick check.</p>
+        <div className="done">
+          <Tile icon="check" color="var(--green)" size={44} />
+          <p className="m">You're all caught up. New purchases will appear here for a quick check.</p>
+        </div>
       ) : (
         <>
           <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
-            <CategoryIcon of={t.category} size={38} />
+            <CategoryIcon of={t.category} unsure={t.unsure} size={44} />
             <div style={{ flex: 1 }}>
-              <span style={{ display: 'block', fontWeight: 500 }}>{t.name}</span>
+              <span style={{ display: 'block', fontWeight: 500, overflowWrap: 'anywhere' }}>{t.name}</span>
               <span className="m">
-                {t.category === 'transfer' ? 'Not counted as spending' : categoryName(t.category)}, {shortDate(t.date)}
+                {t.unsure ? 'Not sorted yet' : categoryName(t.category)}, {shortDate(t.date)}
               </span>
             </div>
-            <span className="n" style={{ fontWeight: 500 }}>{usd(t.amount, true)}</span>
+            <span className="n" style={{ fontWeight: 600 }}>{usd(t.amount, true)}</span>
           </div>
           {editing === t.id && (
-            <div className="chips">
-              {SPEND_CATEGORIES.filter((c) => c !== t.category).map((c) => (
-                <Chip key={c} onClick={() => updateTransaction(t, { category: c, reviewed: true }, `${t.name} moved to ${categoryName(c)}`)}>
-                  {categoryName(c)}
-                </Chip>
-              ))}
-              {t.category !== 'transfer' && <Chip onClick={() => updateTransaction(t, { category: 'transfer', reviewed: true }, `${t.name} no longer counts as spending`)}>Not spending</Chip>}
-            </div>
+            <Dialog title={`${t.name}, ${usd(t.amount, true)}`} onClose={() => setEditing(null)}>
+              <Identify key={t.id} t={t} onDone={() => setEditing(null)} />
+            </Dialog>
           )}
-          <div style={{ display: 'flex', gap: 8, marginTop: 'auto' }}>
-            <button className="bt pri" style={{ flex: 1 }} onClick={() => updateTransaction(t, { reviewed: true }, t.name + ' reviewed')}>
-              Looks right
-            </button>
-            <button className="bt" aria-expanded={editing === t.id} onClick={() => setEditing(editing === t.id ? null : t.id)}>
-              Change category
-            </button>
-          </div>
+            <div style={{ display: 'flex', gap: 8, marginTop: 'auto' }}>
+              {!t.unsure && <button className="bt pri" style={{ flex: 1 }} onClick={() => approve(t)}><Icon name="check" size={16} />Looks right</button>}
+              <button className={'bt' + (t.unsure ? ' pri' : '')} style={{ flex: 1 }} onClick={() => setEditing(t.id)}><Icon name={t.unsure ? 'unknown' : 'edit'} size={16} />{t.unsure ? 'Identify it' : 'Change'}</button>
+            </div>
         </>
       )}
     </section>
@@ -247,6 +261,7 @@ function Accounts() {
           if (!list.length) return null;
           return (
             <button key={g} className="row" onClick={() => go('worth')}>
+              <Tile icon={groupIcon(g)} color={GROUP_COLOR[g]} />
               <span className="x">
                 <span className="t">{label}</span>
                 <span className="m">{list.length === 1 ? '1 account' : list.length + ' accounts'}</span>
@@ -285,10 +300,10 @@ function BestCard() {
         <>
           <div className="chips">
             {(['groceries', 'dining', 'gas', 'online'] as const).map((c) => (
-              <Chip key={c} on={c === pick} onClick={() => setPick(c)}>{categoryName(c)}</Chip>
+              <Chip key={c} on={c === pick} onClick={() => setPick(c)}><Icon name={c} size={16} />{categoryName(c)}</Chip>
             ))}
           </div>
-          <div className="cc" style={{ position: 'relative', flex: 1, height: 'auto', minHeight: 150, maxHeight: 200, background: cardColor(cards.indexOf(top.card)), boxShadow: 'none' }}>
+          <div className="cc" style={{ position: 'relative', flex: 1, height: 'auto', minHeight: 150, maxHeight: 200, background: cardColor(cards.indexOf(top.card)) }}>
             <span>
               <b style={{ fontWeight: 600 }}>{top.card.account.name}</b>
               <span className="n" style={{ fontSize: 22, fontWeight: 600, letterSpacing: '-.02em' }}>{top.rate}%</span>

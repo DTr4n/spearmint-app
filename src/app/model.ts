@@ -41,12 +41,12 @@ export const axisLabel = (cents: number) => {
 
 // ---- Cash flow
 
-/** Streaming and drugstore matter for card rates, but are too small to draw on their own. */
-export type Slice = Exclude<SpendCategory, 'streaming' | 'drugstore'>;
+/** Some categories are too small to draw on their own. Gas and rides are drawn together as transport. */
+export type Slice = Exclude<SpendCategory, 'transport' | 'health' | 'fun' | 'streaming' | 'drugstore'>;
 export const SLICES: Slice[] = ['rent', 'online', 'groceries', 'dining', 'travel', 'bills', 'gas', 'other'];
-export const sliceOf = (c: SpendCategory): Slice => (c === 'streaming' || c === 'drugstore' ? 'other' : c);
+export const sliceOf = (c: SpendCategory): Slice => (c === 'transport' ? 'gas' : (SLICES as SpendCategory[]).includes(c) ? (c as Slice) : 'other');
 export type SliceKey = Slice | 'rest' | 'left';
-export const sliceName = (k: SliceKey) => (k === 'left' ? 'Left over' : k === 'rest' ? 'All other' : k === 'other' ? 'Other' : categoryName(k));
+export const sliceName = (k: SliceKey) => (k === 'left' ? 'Left over' : k === 'rest' ? 'All other' : k === 'other' ? 'Other' : k === 'gas' ? 'Transport' : categoryName(k));
 
 export interface Flow {
   month: string;
@@ -102,7 +102,7 @@ export function runningSpend(tx: Transaction[], month: string, days = daysInMont
 
 // ---- Best card
 
-export const CARD_CATEGORIES: SpendCategory[] = ['groceries', 'dining', 'gas', 'online', 'travel', 'drugstore', 'streaming', 'bills', 'other'];
+export const CARD_CATEGORIES: SpendCategory[] = ['groceries', 'dining', 'gas', 'transport', 'online', 'travel', 'drugstore', 'streaming', 'bills', 'other'];
 export interface RatedCard extends Card {
   account: Account;
   ready: boolean;
@@ -232,6 +232,6 @@ export function netHistory(snapshots: Snapshot[], today: string, net: number, mo
 }
 
 /** Purchases worth a quick look: new spending, and app payments that may or may not be spending. */
-export const toReview = (tx: Transaction[]) => tx.filter((t) => !t.reviewed && (isSpend(t.category) || t.unsure));
+export const toReview = (tx: Transaction[]) => tx.filter((t) => !t.reviewed && (isSpend(t.category) || t.unsure)).sort((a, b) => Number(b.unsure) - Number(a.unsure));
 
 export { SPEND_CATEGORIES };

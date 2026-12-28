@@ -67,10 +67,15 @@ async function getData(env: Env) {
     list(
       // A loan or card also lists the payments it receives. The money already counted when it left checking,
       // so those rows are transfers, whatever Plaid calls them.
-      `SELECT json_group_array(json_array(id, account_id, date, name, amount, coalesce(user_category, iif(own, 'transfer', category)), pending, reviewed,
-              user_category IS NULL AND NOT own AND coalesce(plaid_category, '') LIKE '%\\_FROM\\_APPS' ESCAPE '\\')) j
-       FROM (SELECT t.*, coalesce(a.grp = 'loan' OR (a.grp = 'card' AND t.plaid_category LIKE 'LOAN\\_PAYMENTS%' ESCAPE '\\'), 0) own
-             FROM transactions t LEFT JOIN accounts a ON a.id = t.account_id WHERE t.date >= ?1 ORDER BY t.date DESC, t.id)`,
+      // What the person said about one purchase comes first, then what they said about every purchase from there.
+      `SELECT json_group_array(json_array(id, account_id, date, coalesce(user_name, rule_name, name), amount,
+              coalesce(user_category, iif(own, 'transfer', coalesce(rule_category, category))), pending, max(reviewed, rule_category IS NOT NULL),
+              user_category IS NULL AND rule_category IS NULL AND NOT own AND (category = 'other' OR coalesce(plaid_category, '') LIKE '%\\_FROM\\_APPS' ESCAPE '\\'),
+              iif(coalesce(user_name, rule_name) IS NULL, NULL, name), rule_category IS NOT NULL)) j
+       FROM (SELECT t.*, r.name rule_name, r.category rule_category,
+                    coalesce(a.grp = 'loan' OR (a.grp = 'card' AND t.plaid_category LIKE 'LOAN\\_PAYMENTS%' ESCAPE '\\'), 0) own
+             FROM transactions t LEFT JOIN accounts a ON a.id = t.account_id LEFT JOIN rules r ON r.merchant = t.merchant
+             WHERE t.date >= ?1 ORDER BY t.date DESC, t.id)`,
       addMonths(today, -12).slice(0, 8) + '01',
     ),
     // Before an account was added, count it at its first known balance. Otherwise adding one looks like a sudden gain or loss.
@@ -170,6 +175,18 @@ async function loadSample(env: Env) {
   ]);
 }
 
+const GONE = 'That transaction has changed. Refresh and try again.';
+async function getMerchant(env: Env, id: string) {
+  const t = await env.DB.prepare(
+    `SELECT t.merchant, t.user_category, t.user_name, t.reviewed, r.name rule_name, r.category rule_category
+     FROM transactions t LEFT JOIN rules r ON r.merchant = t.merchant WHERE t.id = ?1`,
+  )
+    .bind(id)
+    .first<{ merchant: string; user_category: string | null; user_name: string | null; reviewed: number; rule_name: string | null; rule_category: string | null }>();
+  if (!t) throw new Refused(404, GONE);
+  return t;
+}
+
 async function handle(req: Request, env: Env): Promise<Response> {
   const path = new URL(req.url).pathname.slice('/api/'.length);
   const [area, rawId] = path.split('/');
@@ -192,14 +209,34 @@ async function handle(req: Request, env: Env): Promise<Response> {
       return json({ more: await syncStep(env, await getItem(env, id), await getToday(env)) });
     case 'PATCH transactions/:id': {
       if ('category' in b && b.category !== null && !isCategory(b.category)) throw new Refused(400, 'Check the category.');
-      const r = await env.DB.prepare(
-        'UPDATE transactions SET user_category = iif(?2, ?3, user_category), reviewed = coalesce(?4, reviewed) WHERE id = ?1',
+      const was = await getMerchant(env, id);
+      await env.DB.prepare(
+        `UPDATE transactions SET user_category = iif(?2, ?3, user_category), user_name = iif(?4, ?5, user_name), reviewed = coalesce(?6, reviewed) WHERE id = ?1`,
       )
-        .bind(id, 'category' in b ? 1 : 0, (b.category as string) ?? null, typeof b.reviewed === 'boolean' ? +b.reviewed : null)
+        .bind(
+          id, 'category' in b ? 1 : 0, (b.category as string) ?? null,
+          'name' in b ? 1 : 0, b.name == null ? null : text(b.name, 'name', 80), typeof b.reviewed === 'boolean' ? +b.reviewed : null,
+        )
         .run();
-      if (!r.meta.changes) throw new Refused(404, 'That transaction has changed. Refresh and try again.');
-      return json({});
+      return json({ before: { category: was.user_category, name: was.user_name, reviewed: !!was.reviewed } });
     }
+    case 'PUT rules/:id': {
+      // The id is any purchase from that place. Answers with how things were, so the person can undo it.
+      if (!isCategory(b.category)) throw new Refused(400, 'Check the category.');
+      const t = await getMerchant(env, id);
+      if (!t.merchant) throw new Refused(400, "The bank's text is only numbers, so Spearmint can't recognize the next one.");
+      await env.DB.batch([
+        env.DB.prepare('INSERT OR REPLACE INTO rules (merchant, name, category) VALUES (?1, ?2, ?3)').bind(t.merchant, b.name == null ? null : text(b.name, 'name', 80), b.category),
+        env.DB.prepare('UPDATE transactions SET user_category = NULL, user_name = NULL, reviewed = 1 WHERE id = ?1').bind(id),
+      ]);
+      return json({
+        transaction: { category: t.user_category, name: t.user_name, reviewed: !!t.reviewed },
+        rule: t.rule_category ? { category: t.rule_category, name: t.rule_name } : null,
+      });
+    }
+    case 'DELETE rules/:id':
+      await env.DB.prepare('DELETE FROM rules WHERE merchant = ?1').bind((await getMerchant(env, id)).merchant).run();
+      return json({});
     case 'POST accounts': {
       const newId = 'manual-' + crypto.randomUUID();
       const debt = b.debt === true;

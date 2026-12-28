@@ -2,10 +2,11 @@ import { useState } from 'react';
 import { addMonths, daysBetween } from '../shared/dates';
 import type { Account } from '../shared/types';
 import { api } from './api';
-import { GROUPS } from './Home';
+import { GROUP_COLOR, GROUPS } from './Home';
+import { accountIcon, groupIcon, Icon } from './icons';
 import { axisLabel, monthOf, netHistory, shortDate, shortMonth, ticks, totals, usd } from './model';
 import { useStore } from './store';
-import { Icon, LineChart, Segments, Stat } from './ui';
+import { LineChart, Segments, Stat, Tile } from './ui';
 
 const dateIn = (date: string, today: string) => shortDate(date) + (date.slice(0, 4) === today.slice(0, 4) ? '' : ', ' + date.slice(0, 4));
 
@@ -48,9 +49,9 @@ function History() {
         label={`Net worth from ${usd(h[0].net)} to ${usd(t.net)}`} height={260} hover={hover} onHover={setHover}
         line={h.map((s) => [x(s.date), y(s.net)])} ys={scale.at.map((v) => ({ at: y(v), label: axisLabel(v) }))} xs={marks}
       />
-      <div style={{ display: 'flex', gap: 40, borderTop: '1px solid var(--line)', paddingTop: 14 }}>
-        <Stat label="Assets" value={usd(t.assets)} size={20} />
-        <Stat label="Debts" value={usd(t.debts)} size={20} />
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '14px 40px', borderTop: '1px solid var(--line)', paddingTop: 14 }}>
+        <Stat label="Assets" value={usd(t.assets)} size={20} icon="worth" color="var(--c3)" />
+        <Stat label="Debts" value={usd(t.debts)} size={20} icon="loan" color="var(--c2)" />
       </div>
     </section>
   );
@@ -143,7 +144,7 @@ export function Worth() {
           return (
             <section key={g} className="card" style={{ gap: 8 }}>
               <div className="hd">
-                <h2>{label}</h2>
+                <h2 style={{ display: 'flex', alignItems: 'center', gap: 9 }}><span style={{ display: 'flex', color: GROUP_COLOR[g] }}><Icon name={groupIcon(g)} size={18} /></span>{label}</h2>
                 <span className="n" style={{ fontWeight: 600 }}>{usd(list.reduce((a, x) => a + x.balance, 0))}</span>
               </div>
               <div className="list">
@@ -152,7 +153,7 @@ export function Worth() {
                   return (
                     <div key={a.id}>
                       <button className="row" aria-expanded={shown === a.id} onClick={() => setShown(shown === a.id ? null : a.id)}>
-                        <span className="ic" style={{ width: 34, height: 34, background: 'var(--soft)', fontWeight: 600, fontSize: 14, color: 'var(--mute)' }}>{(item?.name ?? a.name)[0]}</span>
+                        <Tile icon={accountIcon(a)} color={GROUP_COLOR[g]} size={38} />
                         <span className="x">
                           <span className="t">
                             {a.name}

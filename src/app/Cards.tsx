@@ -4,6 +4,7 @@ import type { Card } from '../shared/types';
 import { whyBest } from './Home';
 import { CARD_CATEGORIES, cashBack, listedRate, monthName, monthOf, rankCards, usd, type RatedCard } from './model';
 import { useStore } from './store';
+import { Icon } from './icons';
 import { cardColor, CategoryIcon, Chip, ChipArt, Stat } from './ui';
 
 function Picker({ onEdit }: { onEdit(id: string): void }) {
@@ -20,7 +21,7 @@ function Picker({ onEdit }: { onEdit(id: string): void }) {
         <>
           <div className="chips">
             {CARD_CATEGORIES.map((c) => (
-              <Chip key={c} on={c === pick} onClick={() => setPick(c)}>{categoryName(c)}</Chip>
+              <Chip key={c} on={c === pick} onClick={() => setPick(c)}><Icon name={c} size={16} />{categoryName(c)}</Chip>
             ))}
           </div>
           <p aria-live="polite">
@@ -95,7 +96,7 @@ function RateEditor({ card }: { card: RatedCard }) {
         const name = categoryName(c);
         return (
           <div className="kv" key={c}>
-            <span>{name}</span>
+            <span style={{ display: 'flex', alignItems: 'center', gap: 10 }}><CategoryIcon of={c} size={32} />{name}</span>
             <span className="step">
               <button aria-label={`Lower ${name} rate`} onClick={() => setRate(c, r - 0.5)}>−</button>
               <span className="n">{r}%</span>
@@ -157,7 +158,7 @@ export function Cards() {
           {cards.map((c, i) => (
             <div key={c.accountId}>
               <button className="row" aria-expanded={shown === c.accountId} onClick={() => setShown(shown === c.accountId ? null : c.accountId)}>
-                <span style={{ width: 42, height: 27, borderRadius: 5, flex: 'none', background: cardColor(i) }} />
+                <span style={{ width: 46, height: 30, borderRadius: 7, boxShadow: 'var(--sh)', flex: 'none', background: cardColor(i) }} />
                 <span className="x">
                   <span className="t">{c.account.name}</span>
                   <span className="m">{summary(c)}</span>

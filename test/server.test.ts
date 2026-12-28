@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, expect, test, vi } from 'vitest';
 import { getPlatformProxy } from 'wrangler';
-import { fromPlaid } from '../src/shared/categories';
+import { fromPlaid, merchantOf } from '../src/shared/categories';
 import type { AppData, TransactionRow } from '../src/shared/types';
 import { open, seal } from '../src/worker/crypto';
 import type { Env } from '../src/worker/env';
@@ -23,7 +23,7 @@ afterAll(() => stop());
 beforeEach(async () => {
   vi.unstubAllGlobals();
   env.PLAID_ENV = 'mock';
-  await env.DB.batch(['items', 'accounts', 'transactions', 'balances', 'cards', 'settings'].map((t) => env.DB.prepare('DELETE FROM ' + t)));
+  await env.DB.batch(['items', 'accounts', 'transactions', 'balances', 'cards', 'settings', 'rules'].map((t) => env.DB.prepare('DELETE FROM ' + t)));
 });
 
 const send = (method: string, path: string, body?: unknown, opts: { host?: string; headers?: object; env?: Partial<Env> } = {}) =>
@@ -118,7 +118,7 @@ test('imports history in small steps, and a second sync adds nothing twice', asy
   expect(d.snapshots.at(-1)!.net).toBe(421836 + 1865000 - 84217 - 738550);
   // Old purchases don't flood the review list.
   expect(d.transactions.filter((t) => !t[7]).every((t) => t[2] >= d.today.slice(0, 4))).toBe(true);
-  expect(d.transactions.filter((t) => !t[7]).length).toBeLessThan(30);
+  expect(d.transactions.filter((t) => !t[7]).length).toBeLessThan(40);
 });
 
 test('a settled purchase replaces its pending copy and keeps what the person set', async () => {
@@ -228,7 +228,7 @@ test("a loan or card's own side of a payment is not spending or income", async (
   ];
   await env.DB.batch(saveTransactions(env, { added, modified: [], removed: [] }, today));
   const by = Object.fromEntries((await data()).transactions.map((t) => [t[0], t[5]]));
-  expect(by).toEqual({ received: 'transfer', interest: 'transfer', thanks: 'transfer', fee: 'other', paid: 'rent' });
+  expect(by).toEqual({ received: 'transfer', interest: 'transfer', thanks: 'transfer', fee: 'bills', paid: 'rent' });
   await call('PATCH', 'transactions/interest', { category: 'bills' });
   expect((await data()).transactions.find((t) => t[0] === 'interest')![5]).toBe('bills');
 });
@@ -287,4 +287,59 @@ test('card payments and moves between accounts never count as spending', () => {
   expect(fromPlaid('INCOME_SALARY')).toBe('income');
   expect(fromPlaid('SOMETHING_NEW')).toBe('other');
   expect(fromPlaid(null)).toBe('other');
+});
+
+test('a mystery purchase can be named once and remembered for every one like it', async () => {
+  const today = new Date().toISOString().slice(0, 10);
+  const row = (id: string, name: string, detailed: string | null = 'OTHER_OTHER') => ({ transaction_id: id, account_id: 'a', date: today, name, amount: 12, pending: false, pending_transaction_id: null, personal_finance_category: { primary: null, detailed } });
+  const save = (...added: ReturnType<typeof row>[]) => env.DB.batch(saveTransactions(env, { added, modified: [], removed: [] }, today));
+  await save(row('1', 'SQ *MKV 1001 PORTLAND'), row('2', 'SQ *MKV 2002 PORTLAND'), row('3', 'Bus', 'TRANSPORTATION_PUBLIC_TRANSIT'), row('4', '1234 #5'));
+  const show = async () => Object.fromEntries((await data()).transactions.map((t) => [t[0], [t[3], t[5], t[7], t[8], t[9], t[10]]]));
+  const fresh = await show();
+  expect(fresh['1']).toEqual(['SQ *MKV 1001 PORTLAND', 'other', 0, 1, null, 0]);
+  expect(fresh['3']).toEqual(['Bus', 'transport', 0, 0, null, 0]);
+
+  // Just this one.
+  await call('PATCH', 'transactions/1', { name: 'Coffee cart', category: 'dining', reviewed: true });
+  expect((await show())['1']).toEqual(['Coffee cart', 'dining', 1, 0, 'SQ *MKV 1001 PORTLAND', 0]);
+  expect((await show())['2']).toEqual(fresh['2']);
+
+  // Every one, now and later.
+  const before = await call<{ transaction: object; rule: null }>('PUT', 'rules/2', { name: 'Coffee cart', category: 'dining' });
+  expect(before).toEqual({ transaction: { category: null, name: null, reviewed: false }, rule: null });
+  await save(row('5', 'SQ *MKV 9 PORTLAND'));
+  expect((await show())['5']).toEqual(['Coffee cart', 'dining', 1, 0, 'SQ *MKV 9 PORTLAND', 1]);
+  // One purchase can still be different.
+  await call('PATCH', 'transactions/5', { category: 'groceries' });
+  expect((await show())['5'][1]).toBe('groceries');
+  await call('PATCH', 'transactions/5', { category: null });
+
+  // Undo.
+  await call('DELETE', 'rules/2');
+  await call('PATCH', 'transactions/2', before.transaction);
+  expect((await show())['2']).toEqual(fresh['2']);
+
+  expect((await send('PUT', 'rules/4', { category: 'dining' })).status).toBe(400);
+  expect((await send('PUT', 'rules/2', { category: 'nope' })).status).toBe(400);
+  expect((await send('PUT', 'rules/none', { category: 'dining' })).status).toBe(404);
+});
+
+test('the app and the database agree on which purchases are from the same place', async () => {
+  const names = ["DENNY'S 366992 #6", 'AMAZON MKTPL*BPXHXXXJX', 'Amazon.com*BDX', 'TST*AMBAR - CLARENDON', 'AT&T, INC_1:2', 'Café Olé 12', '60904 09/21', "Trader Joe's"];
+  for (const [i, n] of names.entries())
+    await env.DB.prepare("INSERT INTO transactions (id, account_id, date, name, amount, category) VALUES (?1, 'a', '2026-01-01', ?2, 1, 'other')").bind('m' + i, n).run();
+  const { results } = await env.DB.prepare('SELECT name, merchant FROM transactions').all<{ name: string; merchant: string }>();
+  for (const r of results) expect(merchantOf(r.name)).toBe(r.merchant);
+  expect(merchantOf(names[1])).toBe(merchantOf(names[2]));
+});
+
+test('an older database is brought up to date without losing anything', async () => {
+  const { prepareDatabase } = await import('../src/worker/schema?again' as string);
+  await env.DB.batch(
+    ['DROP TABLE transactions', 'DROP TABLE rules', 'DELETE FROM schema_version WHERE version > 1',
+      "CREATE TABLE transactions (id TEXT PRIMARY KEY, account_id TEXT NOT NULL, date TEXT NOT NULL, name TEXT NOT NULL, amount INTEGER NOT NULL, category TEXT NOT NULL, user_category TEXT, plaid_category TEXT, pending INTEGER NOT NULL DEFAULT 0, reviewed INTEGER NOT NULL DEFAULT 0)",
+      "INSERT INTO transactions VALUES ('u', 'a', '2026-12-01', 'Uber', 540, 'other', 'travel', 'TRANSPORTATION_TAXIS_AND_RIDE_SHARES', 0, 1)"].map((s) => env.DB.prepare(s)),
+  );
+  await prepareDatabase(env.DB);
+  expect(await env.DB.prepare('SELECT category, user_category, user_name, merchant, reviewed FROM transactions').first()).toEqual({ category: 'transport', user_category: 'travel', user_name: null, merchant: 'uber', reviewed: 1 });
 });

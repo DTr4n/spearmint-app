@@ -33,8 +33,8 @@ export async function loadData(): Promise<AppData> {
   const d = await api<Omit<AppData, 'transactions'> & { transactions: TransactionRow[] }>('GET', 'data');
   return {
     ...d,
-    transactions: d.transactions.map(([id, accountId, date, name, amount, category, pending, reviewed, unsure]) => ({
-      id, accountId, date, name, amount, category, pending: !!pending, reviewed: !!reviewed, unsure: !!unsure,
+    transactions: d.transactions.map(([id, accountId, date, name, amount, category, pending, reviewed, unsure, original, remembered]) => ({
+      id, accountId, date, name, amount, category, pending: !!pending, reviewed: !!reviewed, unsure: !!unsure, original, remembered: !!remembered,
     })),
   };
 }

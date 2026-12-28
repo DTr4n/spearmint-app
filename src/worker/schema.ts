@@ -2,6 +2,8 @@
  * The database tables. The app sets these up itself the first time it runs, so hosting needs no extra step.
  * To change a table later, add a new entry at the end. Never edit one that has already run.
  */
+const MERCHANT = `iif(name LIKE 'amazon%' OR name LIKE 'amzn%', 'amazon', ${[...'0123456789 *#/._,:&-', "''"].reduce((sql, c) => `replace(${sql}, '${c}', '')`, 'lower(name)')})`;
+
 const MIGRATIONS = [
   `
 -- One row per bank login. Removed logins stay, because each one uses up a Plaid Trial slot for good.
@@ -72,6 +74,25 @@ CREATE TABLE IF NOT EXISTS cards (
 
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 `,
+  `
+-- What the person calls a purchase, and what they want done with every purchase from the same place.
+ALTER TABLE transactions ADD COLUMN user_name TEXT;
+ALTER TABLE transactions ADD COLUMN merchant TEXT GENERATED ALWAYS AS (${MERCHANT}) VIRTUAL;
+CREATE TABLE IF NOT EXISTS rules (
+  merchant TEXT PRIMARY KEY,
+  name TEXT,
+  category TEXT NOT NULL
+);
+-- Sort purchases that were already saved into the newer, more exact categories.
+UPDATE transactions SET category = CASE
+  WHEN plaid_category LIKE 'TRANSPORTATION%' OR plaid_category = 'GENERAL_SERVICES_AUTOMOTIVE' THEN 'transport'
+  WHEN plaid_category LIKE 'MEDICAL%' OR plaid_category LIKE 'PERSONAL_CARE%' THEN 'health'
+  WHEN plaid_category LIKE 'ENTERTAINMENT%' THEN 'fun'
+  WHEN plaid_category LIKE 'HOME_IMPROVEMENT%' THEN 'rent'
+  WHEN plaid_category LIKE 'BANK_FEES%' OR plaid_category IN ('GENERAL_SERVICES_STORAGE', 'GOVERNMENT_AND_NON_PROFIT_TAX_PAYMENT') THEN 'bills'
+  ELSE category END
+WHERE category = 'other';
+`,
 ];
 
 let ready = false;
@@ -82,7 +103,12 @@ export async function prepareDatabase(db: D1Database) {
   for (let v = done; v < MIGRATIONS.length; v++) {
     const statements = MIGRATIONS[v].replace(/--.*$/gm, '').split(';').filter((s) => s.trim());
     // One batch either finishes completely or changes nothing.
-    await db.batch([...statements.map((s) => db.prepare(s)), db.prepare('INSERT OR IGNORE INTO schema_version (version) VALUES (?1)').bind(v + 1)]);
+    try {
+      await db.batch([...statements.map((s) => db.prepare(s)), db.prepare('INSERT INTO schema_version (version) VALUES (?1)').bind(v + 1)]);
+    } catch (e) {
+      // Two requests can arrive at once after an update. If the other one finished this step, carry on.
+      if (((await db.prepare('SELECT max(version) v FROM schema_version').first<number>('v')) ?? 0) <= v) throw e;
+    }
   }
   ready = true;
 }

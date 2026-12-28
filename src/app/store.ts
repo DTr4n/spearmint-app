@@ -20,7 +20,12 @@ export interface Store {
   go(view: View, focus?: string): void;
   /** An account or card to show opened, after jumping from another screen. */
   focus: string | null;
-  updateTransaction(t: Transaction, change: { category?: Category; reviewed?: boolean }, message: string): void;
+  /** Marks a purchase as looked at. */
+  approve(t: Transaction): void;
+  /** Saves what the person says a purchase is. Resolves to false if it could not be saved. */
+  identify(t: Transaction, as: { name: string | null; category: Category; always: boolean }): Promise<boolean>;
+  /** Stops treating every purchase from this place the same way. */
+  forget(t: Transaction): void;
   saveCard(card: Card): void;
   run(work: () => Promise<unknown>, done?: string): Promise<boolean>;
   connect(req: LinkRequest): void;

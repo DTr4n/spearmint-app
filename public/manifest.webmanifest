@@ -3,7 +3,7 @@
   "short_name": "Spearmint",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#f1f7f3",
-  "theme_color": "#f1f7f3",
+  "background_color": "#eef5f1",
+  "theme_color": "#eef5f1",
   "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml" }]
 }

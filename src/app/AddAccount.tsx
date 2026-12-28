@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { LinkResult } from './api';
 import { api } from './api';
 import { useStore } from './store';
+import { Icon } from './icons';
 import { Dialog } from './ui';
 
 export function AddAccount({ onClose }: { onClose(): void }) {
@@ -9,9 +10,9 @@ export function AddAccount({ onClose }: { onClose(): void }) {
   return (
     <Dialog title="Add an account" onClose={onClose}>
       <p>You sign in through Plaid's window or your bank's own site. Spearmint never sees your password. If your bank also holds investments, pick them in the same sign-in when it offers them.</p>
-      <button className="bt pri" onClick={() => connect({ kind: 'bank' })}>Bank, credit card or loan</button>
-      <button className="bt" onClick={() => connect({ kind: 'investments' })}>Investment or retirement account</button>
-      <button className="bt" onClick={() => open({ name: 'manual' })}>Type one in, like a home or car</button>
+      <button className="bt pri" onClick={() => connect({ kind: 'bank' })}><Icon name="cash" />Bank, credit card or loan</button>
+      <button className="bt" onClick={() => connect({ kind: 'investments' })}><Icon name="investment" />Investment or retirement account</button>
+      <button className="bt" onClick={() => open({ name: 'manual' })}><Icon name="asset" />Type one in, like a home or car</button>
       {data.items.length > 0 && (
         <p className="m">
           Already connected: {data.items.map((i) => i.name).join(', ')}. If one stops updating, use "Sign in again" on its account instead of adding it here.

@@ -41,8 +41,12 @@ export interface Transaction {
   category: Category;
   pending: boolean;
   reviewed: boolean;
-  /** A payment through an app such as Venmo, which might or might not be spending. */
+  /** Nobody knows what this is yet: the bank couldn't say, or it went through an app such as Venmo. */
   unsure: boolean;
+  /** The bank's own text, when the person has given it a better name. */
+  original: string | null;
+  /** The person asked for every purchase from here to be treated this way. */
+  remembered: boolean;
 }
 export type Rates = Partial<Record<SpendCategory, number>>;
 export interface Card {
@@ -67,4 +71,4 @@ export interface AppData {
   cards: Card[];
 }
 /** What the server sends: rows as arrays, which is smaller and quicker for the server to make. */
-export type TransactionRow = [string, string, string, string, number, Category, 0 | 1, 0 | 1, 0 | 1];
+export type TransactionRow = [string, string, string, string, number, Category, 0 | 1, 0 | 1, 0 | 1, string | null, 0 | 1];
