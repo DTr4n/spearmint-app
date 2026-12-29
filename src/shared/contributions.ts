@@ -31,7 +31,7 @@ export const nextDate = (c: Contribution, today: string) => (c.endOn ? null : (d
 
 /** Each contribution as money in and money invested, so it takes part in every total without touching what the bank reported. */
 export function asTransactions(list: Contribution[], from: string, today: string): Transaction[] {
-  const row = { pending: false, reviewed: true, unsure: false, original: null, remembered: false, fromPay: true };
+  const row = { pending: false, reviewed: true, unsure: false, original: null, remembered: false, split: null, paybackFor: null, fromPay: true };
   return list.flatMap((c) => {
     const start = c.startOn > from ? c.startOn : from;
     const end = c.endOn && c.endOn < today ? c.endOn : today;

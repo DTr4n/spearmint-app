@@ -1,4 +1,5 @@
 import { asTransactions } from '../shared/contributions';
+import { shareOf } from './model';
 import type { AppData, Kind, Transaction, TransactionRow } from '../shared/types';
 
 export class ApiError extends Error {
@@ -35,8 +36,9 @@ export async function loadData(): Promise<AppData> {
   const oldest = d.transactions.reduce((a, t) => (t[2] < a ? t[2] : a), d.today);
   return {
     ...d,
-    transactions: d.transactions.map(([id, accountId, date, name, amount, category, pending, reviewed, unsure, original, remembered]): Transaction => ({
-      id, accountId, date, name, amount, category, pending: !!pending, reviewed: !!reviewed, unsure: !!unsure, original, remembered: !!remembered,
+    transactions: d.transactions.map(([id, accountId, date, name, amount, category, pending, reviewed, unsure, original, remembered, people, share, settled, paybackFor]): Transaction => ({
+      id, accountId, date, name, amount, category, pending: !!pending, reviewed: !!reviewed, unsure: !!unsure, original, remembered: !!remembered, paybackFor,
+      split: people ? { people, mine: share == null ? shareOf(amount, people) : Math.min(amount, share), exact: share != null, settled: !!settled } : null,
     })).concat(asTransactions(d.contributions, oldest.slice(0, 8) + '01', d.today)).sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0)),
   };
 }

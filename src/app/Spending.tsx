@@ -3,10 +3,11 @@ import { categoryName, isSpend } from '../shared/categories';
 import { daysInMonth } from '../shared/dates';
 import type { Transaction } from '../shared/types';
 import { MonthPicker, useFlow } from './Home';
-import { axisLabel, dayLabel, flowOf, leftName, monthName, monthOf, rankCards, rateNow, runningSpend, shiftMonth, shortMonth, sliceName, sliceOf, ticks, usd, type Slice, type SliceKey } from './model';
+import { axisLabel, costOf, dayLabel, flowOf, leftName, monthName, monthOf, rankCards, rateNow, runningSpend, shiftMonth, shortMonth, sliceName, sliceOf, ticks, usd, type Slice, type SliceKey } from './model';
 import { useStore } from './store';
 import { Icon } from './icons';
 import { Identify } from './Identify';
+import { OwedToYou, PaybackPicker, SplitForm, SplitStatus } from './Split';
 import { CategoryIcon, colorOf, LineChart, Segments, Stat } from './ui';
 
 function FlowChart() {
@@ -156,8 +157,9 @@ function Row({ t, open, onToggle }: { t: Transaction; open: boolean; onToggle():
   const { data, cards } = useStore();
   const account = data.accounts.find((a) => a.id === t.accountId);
   const card = cards.find((c) => c.accountId === t.accountId && c.ready);
+  const [splitting, setSplitting] = useState(false);
   let kindNote = '';
-  const kind = t.unsure ? <span className="bdg w" style={{ marginLeft: 0 }}>What was this?</span> : categoryName(t.category);
+  const kind = t.unsure ? <span className="bdg w" style={{ marginLeft: 0 }}>What was this?</span> : t.paybackFor ? 'Payback' : categoryName(t.category);
   if (t.fromPay) kindNote = 'From your pay, before it reaches your bank. You can change this on the Net worth screen, under Money you invest.';
   let tip = `${t.amount < 0 ? 'Paid into' : 'Paid from'} ${account?.name ?? 'a closed account'}.`;
   if (t.category === 'transfer') tip += ' Not counted as income or spending.';
@@ -177,18 +179,25 @@ function Row({ t, open, onToggle }: { t: Transaction; open: boolean; onToggle():
             <span className="t">
               {t.name}
               {t.pending && <span className="bdg">Pending</span>}
+              {t.split && <span className="bdg">Split</span>}
             </span>
             <span className="m sm">{kind}</span>
           </span>
           <span className="m lg">{kind}</span>
           <span className="m lg">{t.fromPay ? 'Your pay' : account?.name}</span>
-          <span className="n" style={{ color: t.amount < 0 ? 'var(--green)' : undefined }}>{t.amount < 0 ? '+' + usd(-t.amount, true) : usd(t.amount, true)}</span>
+          <span className="n" style={{ color: t.amount < 0 ? 'var(--green)' : undefined }}>{t.amount < 0 ? '+' + usd(-t.amount, true) : usd(costOf(t), true)}{t.split && <span className="m" style={{ display: 'block', fontWeight: 400 }}>of {usd(t.amount, true)}</span>}</span>
         </span>
       </button>
       {open && (
         <div className="box">
-          {!t.unsure && <p>{kindNote || tip}</p>}
-          {!t.fromPay && <Identify t={t} onDone={onToggle} />}
+          {!t.unsure && !t.paybackFor && <p>{kindNote || tip}</p>}
+          {t.amount < 0 && !t.fromPay && <PaybackPicker t={t} />}
+          {t.amount > 0 && isSpend(t.category) && (
+            splitting ? <SplitForm t={t} onDone={() => setSplitting(false)} />
+            : t.split ? <SplitStatus t={t} onEdit={() => setSplitting(true)} />
+            : <button className="bt" style={{ alignSelf: 'flex-start' }} onClick={() => setSplitting(true)}><Icon name="people" size={16} />Split with others</button>
+          )}
+          {!t.fromPay && !t.paybackFor && !splitting && <Identify t={t} onDone={onToggle} />}
         </div>
       )}
     </div>
@@ -217,7 +226,7 @@ function Transactions() {
   const days = new Map<string, Transaction[]>();
   for (const t of list.slice(0, limit)) days.set(t.date, [...(days.get(t.date) ?? []), t]);
   // A day's total covers the whole day, even when the list stops part-way through it.
-  const dayTotal = (d: string) => list.reduce((a, t) => (t.date === d && t.category !== 'transfer' ? a - t.amount : a), 0);
+  const dayTotal = (d: string) => list.reduce((a, t) => (t.date === d && t.category !== 'transfer' ? a - costOf(t) : a), 0);
   return (
     <section className="card">
       <div className="hd" style={{ flexWrap: 'wrap' }}>
@@ -293,6 +302,7 @@ export function Spending() {
         </div>
         {chart === 'flow' ? <FlowChart /> : chart === 'pace' ? <PaceChart /> : <MonthsChart />}
       </section>
+      <OwedToYou />
       <Transactions key={month} />
     </>
   );

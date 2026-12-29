@@ -24,6 +24,8 @@ export interface Store {
   approve(t: Transaction): void;
   /** Saves what the person says a purchase is. Resolves to false if it could not be saved. */
   identify(t: Transaction, as: { name: string | null; category: Category; always: boolean }): Promise<boolean>;
+  /** Saves a split or a payback, with an undo. Resolves to false if it could not be saved. */
+  change(t: Transaction, body: { split?: { people: number; share: number | null } | null; settled?: boolean; paybackFor?: string | null; reviewed?: boolean }, done: string): Promise<boolean>;
   /** Stops treating every purchase from this place the same way. */
   forget(t: Transaction): void;
   saveCard(card: Card): void;

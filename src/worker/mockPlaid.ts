@@ -75,6 +75,9 @@ function history(today: string) {
       add(date, 'Payment thank you', 'LOAN_PAYMENTS_CREDIT_CARD_PAYMENT', -640, 'everyday');
     }
     if (d === 15) add(date, 'Lakeview Invest deposit', 'TRANSFER_OUT_INVESTMENT_AND_RETIREMENT_FUNDS', 150, 'chk');
+    // A dinner paid for four people, and one of them paying back.
+    if (d === 18) add(date, 'Harbor Grill', 'FOOD_AND_DRINK_RESTAURANT', 168, 'table');
+    if (d === 20) add(date, 'Venmo from Sam', 'TRANSFER_IN_TRANSFER_IN_FROM_APPS', -42, 'chk');
     if (d === 16) add(date, 'Phone Plan', 'RENT_AND_UTILITIES_TELEPHONE', 45, 'everyday');
     if (d === 19) add(date, 'Music Streaming', 'ENTERTAINMENT_MUSIC_AND_AUDIO', 11.99, 'table');
     if (d === 22) {

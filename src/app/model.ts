@@ -39,6 +39,33 @@ export const axisLabel = (cents: number) => {
   return (v < 0 ? '−$' : '$') + s;
 };
 
+// ---- Splitting with other people
+
+export const shareOf = (amount: number, people: number) => Math.round(amount / people);
+/** What a transaction costs the person: their own share if they paid for a group. */
+export const costOf = (t: Transaction) => t.split?.mine ?? t.amount;
+export const paybacksFor = (tx: Transaction[], t: Transaction) => tx.filter((p) => p.paybackFor === t.id);
+export const owedOn = (tx: Transaction[], t: Transaction) =>
+  !t.split || t.split.settled ? 0 : Math.max(0, t.amount - t.split.mine + paybacksFor(tx, t).reduce((a, p) => a + p.amount, 0));
+/** Split purchases that others haven't fully paid back, newest first. */
+export const openSplits = (tx: Transaction[]) => tx.filter((t) => t.split && isSpend(t.category) && owedOn(tx, t) > 0);
+
+const APP = /\b(venmo|zelle|cash ?app|paypal|apple cash)\b/i;
+/** Money from people that arrived after a split, with amounts that fit the split first. */
+export function likelyPaybacks(tx: Transaction[], t: Transaction, days = 60): (Transaction & { exact: boolean })[] {
+  if (!t.split) return [];
+  const owed = owedOn(tx, t);
+  const each = (t.amount - t.split.mine) / (t.split.people - 1);
+  return tx
+    .filter((p) => p.amount < 0 && !p.paybackFor && !p.fromPay && p.date >= t.date && p.date <= addDays(t.date, days) && -p.amount <= owed + 100 && (p.unsure || APP.test(p.original ?? p.name)))
+    .map((p) => {
+      const shares = -p.amount / each;
+      return { ...p, exact: Math.abs(-p.amount - owed) <= 100 || (Math.round(shares) >= 1 && Math.abs(-p.amount - Math.round(shares) * each) <= 100) };
+    })
+    .sort((a, b) => Number(b.exact) - Number(a.exact) || (a.date < b.date ? -1 : 1))
+    .slice(0, 4);
+}
+
 // ---- Cash flow
 
 /** Some categories are too small to draw on their own. Gas and rides are drawn together as transport. */
@@ -67,8 +94,8 @@ export function flowOf(tx: Transaction[], month: string, throughDay = 31): Flow 
     if (t.category === 'income') income -= t.amount;
     else if (t.category === 'invest') invested += t.amount;
     else if (isSpend(t.category)) {
-      spent += t.amount;
-      by[sliceOf(t.category)] += t.amount;
+      spent += costOf(t);
+      by[sliceOf(t.category)] += costOf(t);
     }
   }
   return { month, income, spent, invested, left: income - spent - invested, by };
@@ -106,7 +133,7 @@ export const partValue = (f: Flow, key: SliceKey, rest: Slice[]) => (key === 'le
 /** Running total of spending for each day of a month. */
 export function runningSpend(tx: Transaction[], month: string, days = daysInMonth(month)) {
   const out = new Array<number>(days).fill(0);
-  for (const t of tx) if (monthOf(t.date) === month && isSpend(t.category)) for (let d = +t.date.slice(8); d <= days; d++) out[d - 1] += t.amount;
+  for (const t of tx) if (monthOf(t.date) === month && isSpend(t.category)) for (let d = +t.date.slice(8); d <= days; d++) out[d - 1] += costOf(t);
   return out;
 }
 

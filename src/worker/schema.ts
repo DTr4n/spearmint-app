@@ -118,6 +118,13 @@ WHERE amount > 0 AND category = 'transfer' AND (plaid_category = 'TRANSFER_OUT_I
     name LIKE '%e*trade%' OR name LIKE '%etrade%' OR name LIKE '%e trade%' OR name LIKE '%morgan stanley%' OR name LIKE '%fidelity%' OR name LIKE '%schwab%' OR name LIKE '%vanguard%' OR name LIKE '%robinhood%' OR name LIKE '%betterment%'
     OR name LIKE '%wealthfront%' OR name LIKE '%acorns%' OR name LIKE '%merrill%' OR name LIKE '%m1 finance%' OR name LIKE '%webull%' OR name LIKE '%interactive brokers%' OR name LIKE '%tiaa%')));
 `,
+  `
+-- A purchase paid for a group, and the deposits that pay it back.
+ALTER TABLE transactions ADD COLUMN people INTEGER;                       -- null: not split
+ALTER TABLE transactions ADD COLUMN my_share INTEGER;                     -- cents, null: split evenly
+ALTER TABLE transactions ADD COLUMN settled INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE transactions ADD COLUMN payback_for TEXT;
+`,
 ];
 
 let ready = false;

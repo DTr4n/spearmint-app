@@ -208,6 +208,18 @@ export function App() {
           return false;
         }
       },
+      async change(t, body, done) {
+        const url = 'transactions/' + encodeURIComponent(t.id);
+        try {
+          const { before } = await api<{ before: object }>('PATCH', url, body);
+          await reload();
+          say({ text: done, undo: () => { say(null); void run(() => api('PATCH', url, before)); } });
+          return true;
+        } catch (e) {
+          say({ text: message(e) });
+          return false;
+        }
+      },
       forget: (t) => void run(() => api('DELETE', 'rules/' + encodeURIComponent(t.id)), `Spearmint won't remember ${t.name} any more`),
       saveCard(card) {
         const before = data.cards;

@@ -51,8 +51,21 @@ export interface Transaction {
   original: string | null;
   /** The person asked for every purchase from here to be treated this way. */
   remembered: boolean;
+  /** Paid for a group: only `mine` counts as the person's spending. Null when it wasn't split. */
+  split: Split | null;
+  /** For a deposit, the split purchase it pays back. */
+  paybackFor: string | null;
   /** Worked out from a contribution the person set up. No bank reported it. */
   fromPay?: boolean;
+}
+export interface Split {
+  people: number;
+  /** Cents. */
+  mine: number;
+  /** The person typed their share, so it isn't an even split. */
+  exact: boolean;
+  /** Everyone has paid, whether or not the bank saw it. */
+  settled: boolean;
 }
 export interface Contribution {
   id: string;
@@ -91,4 +104,4 @@ export interface AppData {
   contributions: Contribution[];
 }
 /** What the server sends: rows as arrays, which is smaller and quicker for the server to make. */
-export type TransactionRow = [string, string, string, string, number, Category, 0 | 1, 0 | 1, 0 | 1, string | null, 0 | 1];
+export type TransactionRow = [string, string, string, string, number, Category, 0 | 1, 0 | 1, 0 | 1, string | null, 0 | 1, number | null, number | null, 0 | 1, string | null];

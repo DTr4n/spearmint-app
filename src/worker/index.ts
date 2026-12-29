@@ -72,12 +72,14 @@ async function getData(env: Env) {
       // so those rows are transfers, whatever Plaid calls them. The same goes for moves inside an investment account.
       // What the person said about one purchase comes first, then what they said about every purchase from there.
       `SELECT json_group_array(json_array(id, account_id, date, coalesce(user_name, rule_name, name), amount,
-              coalesce(user_category, iif(own, 'transfer', coalesce(rule_category, category))), pending, max(reviewed, rule_category IS NOT NULL),
-              user_category IS NULL AND rule_category IS NULL AND NOT own AND (category = 'other' OR coalesce(plaid_category, '') LIKE '%\\_FROM\\_APPS' ESCAPE '\\'),
-              iif(coalesce(user_name, rule_name) IS NULL, NULL, name), rule_category IS NOT NULL)) j
-       FROM (SELECT t.*, r.name rule_name, r.category rule_category,
+              iif(paid_for IS NOT NULL, 'transfer', coalesce(user_category, iif(own, 'transfer', coalesce(rule_category, category)))), pending, max(reviewed, rule_category IS NOT NULL),
+              paid_for IS NULL AND user_category IS NULL AND rule_category IS NULL AND NOT own AND (category = 'other' OR coalesce(plaid_category, '') LIKE '%\\_FROM\\_APPS' ESCAPE '\\'),
+              iif(coalesce(user_name, rule_name) IS NULL, NULL, name), rule_category IS NOT NULL,
+              people, my_share, settled, paid_for)) j
+       FROM (SELECT t.*, s.id paid_for, r.name rule_name, r.category rule_category,
                     coalesce(a.grp = 'loan' OR (a.grp = 'investment' AND t.category = 'invest') OR (a.grp = 'card' AND t.plaid_category LIKE 'LOAN\\_PAYMENTS%' ESCAPE '\\'), 0) own
              FROM transactions t LEFT JOIN accounts a ON a.id = t.account_id LEFT JOIN rules r ON r.merchant = t.merchant
+                  LEFT JOIN transactions s ON s.id = t.payback_for AND s.people IS NOT NULL
              WHERE t.date >= ?1 ORDER BY t.date DESC, t.id)`,
       addMonths(today, -12).slice(0, 8) + '01',
     ),
@@ -186,11 +188,11 @@ async function loadSample(env: Env) {
 const GONE = 'That transaction has changed. Refresh and try again.';
 async function getMerchant(env: Env, id: string) {
   const t = await env.DB.prepare(
-    `SELECT t.merchant, t.user_category, t.user_name, t.reviewed, r.name rule_name, r.category rule_category
+    `SELECT t.merchant, t.amount, t.user_category, t.user_name, t.reviewed, t.people, t.my_share, t.settled, t.payback_for, r.name rule_name, r.category rule_category
      FROM transactions t LEFT JOIN rules r ON r.merchant = t.merchant WHERE t.id = ?1`,
   )
     .bind(id)
-    .first<{ merchant: string; user_category: string | null; user_name: string | null; reviewed: number; rule_name: string | null; rule_category: string | null }>();
+    .first<{ merchant: string; amount: number; people: number | null; my_share: number | null; settled: number; payback_for: string | null; user_category: string | null; user_name: string | null; reviewed: number; rule_name: string | null; rule_category: string | null }>();
   if (!t) throw new Refused(404, GONE);
   return t;
 }
@@ -218,15 +220,34 @@ async function handle(req: Request, env: Env): Promise<Response> {
     case 'PATCH transactions/:id': {
       if ('category' in b && b.category !== null && !isCategory(b.category)) throw new Refused(400, 'Check the category.');
       const was = await getMerchant(env, id);
+      const split = b.split as { people?: unknown; share?: unknown } | null | undefined;
+      if (split) {
+        const { people, share } = split;
+        if (was.amount <= 0) throw new Refused(400, 'Only a purchase can be split.');
+        if (!Number.isInteger(people) || (people as number) < 2 || (people as number) > 50) throw new Refused(400, 'Check how many people.');
+        if (share != null && !(amount(share, 'share') >= 0 && (share as number) <= was.amount)) throw new Refused(400, 'Your share has to be between zero and the full price.');
+      }
+      const payback = b.paybackFor == null ? null : text(b.paybackFor, 'purchase');
+      if (payback && (was.amount >= 0 || !(await env.DB.prepare('SELECT 1 FROM transactions WHERE id = ?1 AND people IS NOT NULL').bind(payback).first())))
+        throw new Refused(400, 'That can only be matched to a purchase you split.');
       await env.DB.prepare(
-        `UPDATE transactions SET user_category = iif(?2, ?3, user_category), user_name = iif(?4, ?5, user_name), reviewed = coalesce(?6, reviewed) WHERE id = ?1`,
+        `UPDATE transactions SET user_category = iif(?2, ?3, user_category), user_name = iif(?4, ?5, user_name), reviewed = coalesce(?6, reviewed),
+           people = iif(?7, ?8, people), my_share = iif(?7, ?9, my_share), settled = coalesce(?10, iif(?7, 0, settled)), payback_for = iif(?11, ?12, payback_for) WHERE id = ?1`,
       )
         .bind(
           id, 'category' in b ? 1 : 0, (b.category as string) ?? null,
           'name' in b ? 1 : 0, b.name == null ? null : text(b.name, 'name', 80), typeof b.reviewed === 'boolean' ? +b.reviewed : null,
+          'split' in b ? 1 : 0, (split?.people as number) ?? null, (split?.share as number) ?? null, typeof b.settled === 'boolean' ? +b.settled : null,
+          'paybackFor' in b ? 1 : 0, payback,
         )
         .run();
-      return json({ before: { category: was.user_category, name: was.user_name, reviewed: !!was.reviewed } });
+      return json({
+        before: {
+          category: was.user_category, name: was.user_name, reviewed: !!was.reviewed,
+          ...('split' in b || 'settled' in b ? { split: was.people ? { people: was.people, share: was.my_share } : null, settled: !!was.settled } : {}),
+          ...('paybackFor' in b ? { paybackFor: was.payback_for } : {}),
+        },
+      });
     }
     case 'PUT rules/:id': {
       // The id is any purchase from that place. Answers with how things were, so the person can undo it.

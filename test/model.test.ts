@@ -6,7 +6,7 @@ import { addMonths, todayIn } from '../src/shared/dates';
 import type { Account, AppData, Contribution, Transaction } from '../src/shared/types';
 
 let n = 0;
-const tx = (date: string, amount: number, category: Category, name = 'Shop', accountId = 'card'): Transaction => ({ id: 't' + n++, accountId, date, name, amount, category, pending: false, reviewed: true, unsure: false, original: null, remembered: false });
+const tx = (date: string, amount: number, category: Category, name = 'Shop', accountId = 'card'): Transaction => ({ id: 't' + n++, accountId, date, name, amount, category, pending: false, reviewed: true, unsure: false, original: null, remembered: false, split: null, paybackFor: null });
 const acct = (o: Partial<Account>): Account => ({ id: 'card', itemId: 'i', name: 'Card', mask: null, group: 'card', subtype: null, balance: 0, available: null, limit: null, apr: null, dueDate: null, dueAmount: null, minDue: null, closed: false, ...o });
 const data = (o: Partial<AppData>): AppData => ({ env: 'mock', today: '2026-12-28', timezone: 'UTC', slotsUsed: 0, items: [], accounts: [], transactions: [], snapshots: [], cards: [], contributions: [], ...o });
 
@@ -114,4 +114,19 @@ test('money from pay counts once as income and once as invested', () => {
   // A made-up paycheck must not be mistaken for a real payday.
   expect(m.findRepeating(asTransactions([{ ...c, startOn: '2026-06-01' }], '2025-01-01', '2026-12-28'), '2026-12-28')).toEqual([]);
   expect(m.leftName(m.flowOf([tx('2026-12-01', -100, 'income'), tx('2026-12-02', 500, 'invest')], '2026-12'))).toBe('From savings');
+});
+
+test('only your share of a group purchase counts, and paybacks bring down what is owed', () => {
+  const dinner: Transaction = { ...tx('2026-12-10', 16800, 'dining', 'Harbor Grill'), split: { people: 4, mine: m.shareOf(16800, 4), exact: false, settled: false } };
+  const sam = { ...tx('2026-12-12', -4200, 'transfer', 'Venmo'), unsure: true };
+  const others = [tx('2026-12-13', -20000, 'transfer', 'From savings'), { ...tx('2026-12-09', -4200, 'transfer', 'Venmo') }, tx('2026-12-14', -1500, 'income', 'Zelle from Lee')];
+  const all = [dinner, sam, ...others];
+  expect(m.flowOf(all, '2026-12')).toMatchObject({ spent: 4200, income: 1500 });
+  expect(m.runningSpend(all, '2026-12')[30]).toBe(4200);
+  expect(m.owedOn(all, dinner)).toBe(12600);
+  expect(m.likelyPaybacks(all, dinner).map((p) => [p.name, p.exact])).toEqual([['Venmo', true], ['Zelle from Lee', false]]);
+  const paid = [dinner, { ...sam, paybackFor: dinner.id }];
+  expect(m.owedOn(paid, dinner)).toBe(8400);
+  expect(m.openSplits(paid)).toHaveLength(1);
+  expect(m.openSplits([{ ...dinner, split: { ...dinner.split!, settled: true } }])).toHaveLength(0);
 });

@@ -1,10 +1,11 @@
 import { useId, useState } from 'react';
-import { categoryName, type SpendCategory } from '../shared/categories';
+import { categoryName, isSpend, type SpendCategory } from '../shared/categories';
 import type { Group } from '../shared/types';
-import { comingUp, flowOf, leftName, monthName, monthOf, netHistory, partsOf, partValue, rankCards, shiftMonth, shortDate, shortMonth, sliceName, toReview, totals, usd, type Slice, type SliceKey } from './model';
+import { comingUp, flowOf, leftName, monthName, monthOf, netHistory, openSplits, owedOn, partsOf, partValue, rankCards, shiftMonth, shortDate, shortMonth, sliceName, toReview, totals, usd, type Slice, type SliceKey } from './model';
 import { useStore } from './store';
 import { groupIcon, Icon } from './icons';
 import { Identify } from './Identify';
+import { PaybackPicker, SplitForm } from './Split';
 import { cardColor, CategoryIcon, Chip, ChipArt, colorOf, Dialog, Fade, More, Tile, useCount } from './ui';
 
 export const GROUPS: [Group, string][] = [
@@ -44,8 +45,9 @@ export function useFlow() {
 }
 
 function CashFlow() {
-  const { slice, setSlice, go, month } = useStore();
+  const { data, slice, setSlice, go, month } = useStore();
   const f = useFlow();
+  const owed = openSplits(data.transactions).reduce((a, t) => a + owedOn(data.transactions, t), 0);
   const has = [...f.ring, ...f.full].some((p) => p.key === slice);
   const sel = has ? slice : null;
   const hit = (k: SliceKey) => sel === k || (sel === 'rest' && f.rest.includes(k as Slice)) || (k === 'rest' && f.rest.includes(sel as Slice));
@@ -117,6 +119,7 @@ function CashFlow() {
       <div className="hd" style={{ borderTop: '1px solid var(--line)', paddingTop: 12, marginTop: 'auto' }}>
         <p className="m">
           You spent {usd(f.cur.spent)}{f.cur.invested > 0 && ` and invested ${usd(f.cur.invested)}`}.{f.prev && ` Changes are against ${f.prevName}.`}
+          {owed > 0 && <> Others owe you <button className="lk" onClick={() => { setSlice(null); go('spending'); }}>{usd(owed)}</button></>}
         </p>
         <More onClick={() => { if (sel === 'left') setSlice(null); go('spending'); }}>{sel && sel !== 'left' ? sel === 'invest' ? 'See contributions' : 'See purchases' : 'See the full flow'}</More>
       </div>
@@ -163,6 +166,7 @@ function NetWorthCard() {
 function Review() {
   const { data, approve } = useStore();
   const [editing, setEditing] = useState<string | null>(null);
+  const [splitting, setSplitting] = useState<string | null>(null);
   const queue = toReview(data.transactions);
   const t = queue[0];
   return (
@@ -190,13 +194,22 @@ function Review() {
           </div>
           {editing === t.id && (
             <Dialog title={`${t.name}, ${usd(t.amount, true)}`} onClose={() => setEditing(null)}>
+              {t.amount < 0 && <PaybackPicker t={t} />}
               <Identify key={t.id} t={t} onDone={() => setEditing(null)} />
+            </Dialog>
+          )}
+          {splitting === t.id && (
+            <Dialog title={`Split ${t.name}, ${usd(t.amount, true)}`} onClose={() => setSplitting(null)}>
+              <SplitForm t={t} onDone={() => setSplitting(null)} />
             </Dialog>
           )}
             <div style={{ display: 'flex', gap: 8, marginTop: 'auto' }}>
               {!t.unsure && <button className="bt pri" style={{ flex: 1 }} onClick={() => approve(t)}><Icon name="check" size={16} />Looks right</button>}
               <button className={'bt' + (t.unsure ? ' pri' : '')} style={{ flex: 1 }} onClick={() => setEditing(t.id)}><Icon name={t.unsure ? 'unknown' : 'edit'} size={16} />{t.unsure ? 'Identify it' : 'Change'}</button>
             </div>
+            {!t.unsure && t.amount > 0 && isSpend(t.category) && (
+              <button className="bt" onClick={() => setSplitting(t.id)}><Icon name="people" size={16} />Split with others</button>
+            )}
         </>
       )}
     </section>

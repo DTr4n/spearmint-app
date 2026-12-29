@@ -414,3 +414,36 @@ test('deposits to a brokerage count as investing, in new and old data', async ()
   const { default: sql } = (await import('../src/worker/schema.ts?raw' as string)) as { default: string };
   for (const b of BROKERS) expect(sql).toContain(`'%${b}%'`);
 });
+
+test('splitting a purchase and matching a payback, with undo', async () => {
+  await env.DB.batch([
+    env.DB.prepare("INSERT INTO accounts (id, name, grp, balance) VALUES ('a', 'Checking', 'cash', 0)"),
+    env.DB.prepare("INSERT INTO transactions (id, account_id, date, name, amount, category, plaid_category, pending) VALUES ('din', 'a', ?1, 'Grill', 10000, 'dining', 'FOOD_AND_DRINK_RESTAURANT', 1), ('ven', 'a', ?1, 'Venmo', -5000, 'income', 'TRANSFER_IN_DEPOSIT', 0)").bind(todayIn('UTC')),
+  ]);
+  const row = async (id: string) => (await data()).transactions.find((t) => t[0] === id)!;
+  const patch = async (id: string, body: object) => (await call<{ before: object }>('PATCH', 'transactions/' + id, body)).before;
+  expect((await send('PATCH', 'transactions/ven', { paybackFor: 'din' })).status).toBe(400);
+  for (const split of [{ people: 1 }, { people: 2.5 }, { people: 2, share: 10001 }, { people: 2, share: -1 }]) expect((await send('PATCH', 'transactions/din', { split })).status).toBe(400);
+  expect((await send('PATCH', 'transactions/ven', { split: { people: 2 } })).status).toBe(400);
+  await patch('din', { split: { people: 2, share: null } });
+  expect((await row('din')).slice(11)).toEqual([2, null, 0, null]);
+  const undoPay = await patch('ven', { paybackFor: 'din', reviewed: true });
+  expect(await row('ven')).toMatchObject({ 5: 'transfer', 8: 0, 14: 'din' });
+
+  // The pending dinner settles with a tip and a new id. The split and the payback follow it.
+  const settled = { transaction_id: 'din2', account_id: 'a', date: todayIn('UTC'), name: 'Grill', amount: 120, pending: false, pending_transaction_id: 'din', personal_finance_category: { primary: null, detailed: 'FOOD_AND_DRINK_RESTAURANT' } };
+  await env.DB.batch(saveTransactions(env, { added: [settled], modified: [], removed: [] }, '2020-01-01'));
+  expect((await row('din2')).slice(4, 5).concat((await row('din2')).slice(11))).toEqual([12000, 2, null, 0, null]);
+  expect((await row('ven'))[14]).toBe('din2');
+
+  const undoSplit = await patch('din2', { split: null });
+  expect(await row('ven')).toMatchObject({ 5: 'income', 14: null });
+  await patch('din2', undoSplit);
+  expect((await row('ven'))[14]).toBe('din2');
+  const undoSettled = await patch('din2', { settled: true });
+  expect((await row('din2'))[13]).toBe(1);
+  await patch('din2', undoSettled);
+  expect((await row('din2')).slice(11, 14)).toEqual([2, null, 0]);
+  await patch('ven', undoPay);
+  expect(await row('ven')).toMatchObject({ 5: 'income', 7: 0, 14: null });
+});
