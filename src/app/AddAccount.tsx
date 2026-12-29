@@ -7,17 +7,19 @@ import { Dialog } from './ui';
 
 export function AddAccount({ onClose }: { onClose(): void }) {
   const { data, connect, open } = useStore();
+  const typed = data.accounts.filter((a) => !a.itemId && a.group === 'investment' && !a.closed);
   return (
     <Dialog title="Add an account" onClose={onClose}>
       <p>You sign in through Plaid's window or your bank's own site. Spearmint never sees your password. If your bank also holds investments, pick them in the same sign-in when it offers them.</p>
       <button className="bt pri" onClick={() => connect({ kind: 'bank' })}><Icon name="cash" />Bank, credit card or loan</button>
       <button className="bt" onClick={() => connect({ kind: 'investments' })}><Icon name="investment" />Investment or retirement account</button>
-      <button className="bt" onClick={() => open({ name: 'manual' })}><Icon name="asset" />Type one in, like a home or car</button>
+      <button className="bt" onClick={() => open({ name: 'manual' })}><Icon name="asset" />Type one in, like a home, car or 401(k)</button>
       {data.items.length > 0 && (
         <p className="m">
           Already connected: {data.items.map((i) => i.name).join(', ')}. If one stops updating, use "Sign in again" on its account instead of adding it here.
         </p>
       )}
+      {typed.length > 0 && <p className="m">You typed in {typed.map((a) => a.name).join(', ')}. If you connect the same account here, remove the typed-in one so it isn't counted twice.</p>}
       {data.env === 'production' && <p className="m">{data.slotsUsed} of 10 free bank logins used. Removing a bank doesn't give its login back.</p>}
     </Dialog>
   );
@@ -27,23 +29,24 @@ export function ManualAccount({ onClose }: { onClose(): void }) {
   const { run } = useStore();
   const [name, setName] = useState('');
   const [value, setValue] = useState('');
-  const [debt, setDebt] = useState(false);
+  const [group, setGroup] = useState<'other' | 'investment' | 'loan'>('other');
   const cents = Math.round(Number(value.replace(/[$,\s]/g, '')) * 100);
   const ok = name.trim() && value.trim() && Number.isFinite(cents);
   return (
     <Dialog title="Type in an account" onClose={onClose}>
       <form className="form" onSubmit={(e) => {
         e.preventDefault();
-        if (ok) run(() => api('POST', 'accounts', { name, balance: Math.abs(cents), debt }), name.trim() + ' added').then((done) => done && onClose());
+        if (ok) run(() => api('POST', 'accounts', { name, balance: Math.abs(cents), group }), name.trim() + ' added').then((done) => done && onClose());
       }}>
         <label>Name<input autoFocus maxLength={60} placeholder="Car" value={name} onChange={(e) => setName(e.target.value)} /></label>
         <label>Type
-          <select value={debt ? 'debt' : 'asset'} onChange={(e) => setDebt(e.target.value === 'debt')}>
-            <option value="asset">Something you own</option>
-            <option value="debt">Money you owe</option>
+          <select value={group} onChange={(e) => setGroup(e.target.value as typeof group)}>
+            <option value="other">Something you own</option>
+            <option value="investment">Investment or retirement account</option>
+            <option value="loan">Money you owe</option>
           </select>
         </label>
-        <label>{debt ? 'Amount owed' : 'What it is worth'}<input inputMode="decimal" placeholder="9000" value={value} onChange={(e) => setValue(e.target.value)} /></label>
+        <label>{group === 'loan' ? 'Amount owed' : 'What it is worth'}<input inputMode="decimal" placeholder="9000" value={value} onChange={(e) => setValue(e.target.value)} /></label>
         <button className="bt pri" disabled={!ok}>Add it</button>
       </form>
     </Dialog>

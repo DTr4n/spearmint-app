@@ -5,7 +5,7 @@ import type { LinkRequest } from './api';
 import type { RatedCard, SliceKey } from './model';
 
 export type View = 'home' | 'spending' | 'worth' | 'cards';
-export type DialogName = { name: 'add' } | { name: 'manual' };
+export type DialogName = { name: 'add' } | { name: 'manual' } | { name: 'contribution' };
 
 export interface Store {
   data: AppData;

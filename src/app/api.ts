@@ -1,4 +1,5 @@
-import type { AppData, Kind, TransactionRow } from '../shared/types';
+import { asTransactions } from '../shared/contributions';
+import type { AppData, Kind, Transaction, TransactionRow } from '../shared/types';
 
 export class ApiError extends Error {
   constructor(
@@ -31,11 +32,12 @@ export async function api<T = unknown>(method: string, path: string, body?: unkn
 
 export async function loadData(): Promise<AppData> {
   const d = await api<Omit<AppData, 'transactions'> & { transactions: TransactionRow[] }>('GET', 'data');
+  const oldest = d.transactions.reduce((a, t) => (t[2] < a ? t[2] : a), d.today);
   return {
     ...d,
-    transactions: d.transactions.map(([id, accountId, date, name, amount, category, pending, reviewed, unsure, original, remembered]) => ({
+    transactions: d.transactions.map(([id, accountId, date, name, amount, category, pending, reviewed, unsure, original, remembered]): Transaction => ({
       id, accountId, date, name, amount, category, pending: !!pending, reviewed: !!reviewed, unsure: !!unsure, original, remembered: !!remembered,
-    })),
+    })).concat(asTransactions(d.contributions, oldest.slice(0, 8) + '01', d.today)).sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0)),
   };
 }
 

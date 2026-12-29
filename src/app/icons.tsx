@@ -1,14 +1,14 @@
 import {
   ArrowLeftRight, Banknote, CalendarClock, Car, CarTaxiFront, ChartLine, ChartPie, Check, ChevronLeft, ChevronRight, CircleQuestionMark, CreditCard, Ellipsis, Fuel, Gem,
   GraduationCap, HandCoins, HeartPulse, House, Landmark, LayoutDashboard, Moon, Pencil, PiggyBank, Pill, Plane, Plus, Receipt, RefreshCw, Search, Shapes, ShoppingBag, ShoppingCart,
-  Sparkles, Sun, Ticket, TrendingUp, Tv, Utensils, X, type LucideIcon,
+  Sparkles, Sprout, Sun, Ticket, TrendingUp, Tv, Utensils, X, type LucideIcon,
 } from 'lucide-react';
 import type { Account, Group } from '../shared/types';
 
 const ICONS = {
   rent: House, online: ShoppingBag, groceries: ShoppingCart, dining: Utensils, travel: Plane, bills: Receipt, gas: Fuel, transport: CarTaxiFront,
   health: HeartPulse, fun: Ticket, streaming: Tv, drugstore: Pill, other: Shapes, income: Banknote, transfer: ArrowLeftRight,
-  left: PiggyBank, rest: Ellipsis, unknown: CircleQuestionMark,
+  invest: Sprout, left: PiggyBank, rest: Ellipsis, unknown: CircleQuestionMark,
   home: LayoutDashboard, flow: ChartPie, worth: TrendingUp, cards: CreditCard,
   prev: ChevronLeft, next: ChevronRight, recap: Sparkles, sun: Sun, moon: Moon, refresh: RefreshCw, plus: Plus, search: Search, check: Check, close: X, edit: Pencil, calendar: CalendarClock,
   cash: Landmark, savings: PiggyBank, card: CreditCard, investment: ChartLine, loan: HandCoins, auto: Car, student: GraduationCap, mortgage: House, asset: Gem,

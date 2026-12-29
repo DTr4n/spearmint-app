@@ -1,4 +1,5 @@
 import type { Category, SpendCategory } from './categories';
+import type { Every } from './contributions';
 
 export type Group = 'cash' | 'card' | 'investment' | 'loan' | 'other';
 export type Kind = 'bank' | 'investments';
@@ -50,6 +51,21 @@ export interface Transaction {
   original: string | null;
   /** The person asked for every purchase from here to be treated this way. */
   remembered: boolean;
+  /** Worked out from a contribution the person set up. No bank reported it. */
+  fromPay?: boolean;
+}
+export interface Contribution {
+  id: string;
+  name: string;
+  accountId: string | null;
+  /** Cents each time: from the person's pay, and added by their employer. */
+  amount: number;
+  match: number;
+  every: Every;
+  /** Any day it happened, which sets the rhythm. */
+  anchor: string;
+  startOn: string;
+  endOn: string | null;
 }
 export type Rates = Partial<Record<SpendCategory, number>>;
 export interface Card {
@@ -72,6 +88,7 @@ export interface AppData {
   transactions: Transaction[];
   snapshots: Snapshot[];
   cards: Card[];
+  contributions: Contribution[];
 }
 /** What the server sends: rows as arrays, which is smaller and quicker for the server to make. */
 export type TransactionRow = [string, string, string, string, number, Category, 0 | 1, 0 | 1, 0 | 1, string | null, 0 | 1];

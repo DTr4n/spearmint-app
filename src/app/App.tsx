@@ -3,6 +3,7 @@ import type { AppData, Transaction } from '../shared/types';
 import { AddAccount, ManualAccount, SameBank, SampleLink } from './AddAccount';
 import { api, ApiError, loadData, openLink, returningFromBank, syncItem, type LinkRequest, type LinkResult } from './api';
 import { Cards } from './Cards';
+import { AddContribution } from './Contributions';
 import { Home } from './Home';
 import { monthOf, ratedCards, shiftMonth, type SliceKey } from './model';
 import { Recap } from './Recap';
@@ -310,6 +311,7 @@ export function App() {
         {recap && <Recap onClose={() => setRecap(false)} />}
         {dialog?.name === 'add' && <AddAccount onClose={() => setDialog(null)} />}
         {dialog?.name === 'manual' && <ManualAccount onClose={() => setDialog(null)} />}
+        {dialog?.name === 'contribution' && <AddContribution onClose={() => setDialog(null)} />}
         {ask?.type === 'sample' && <SampleLink kind={ask.req.kind} repair={ask.repair} onDone={ask.answer} />}
         {ask?.type === 'same' && <SameBank name={ask.name} onAnswer={ask.answer} />}
         {toast && (

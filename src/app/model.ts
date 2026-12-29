@@ -45,13 +45,15 @@ export const axisLabel = (cents: number) => {
 export type Slice = Exclude<SpendCategory, 'transport' | 'health' | 'fun' | 'streaming' | 'drugstore'>;
 export const SLICES: Slice[] = ['rent', 'online', 'groceries', 'dining', 'travel', 'bills', 'gas', 'other'];
 export const sliceOf = (c: SpendCategory): Slice => (c === 'transport' ? 'gas' : (SLICES as SpendCategory[]).includes(c) ? (c as Slice) : 'other');
-export type SliceKey = Slice | 'rest' | 'left';
-export const sliceName = (k: SliceKey) => (k === 'left' ? 'Left over' : k === 'rest' ? 'All other' : k === 'other' ? 'Other' : k === 'gas' ? 'Transport' : categoryName(k));
+export type SliceKey = Slice | 'rest' | 'invest' | 'left';
+export const sliceName = (k: SliceKey) => (k === 'left' ? 'Left over' : k === 'invest' ? 'Invested' : k === 'rest' ? 'All other' : k === 'other' ? 'Other' : k === 'gas' ? 'Transport' : categoryName(k));
 
 export interface Flow {
   month: string;
   income: number;
   spent: number;
+  invested: number;
+  /** Income that was neither spent nor invested. */
   left: number;
   by: Record<Slice, number>;
 }
@@ -59,16 +61,20 @@ export function flowOf(tx: Transaction[], month: string, throughDay = 31): Flow 
   const by = Object.fromEntries(SLICES.map((s) => [s, 0])) as Record<Slice, number>;
   let income = 0;
   let spent = 0;
+  let invested = 0;
   for (const t of tx) {
     if (monthOf(t.date) !== month || +t.date.slice(8) > throughDay) continue;
     if (t.category === 'income') income -= t.amount;
+    else if (t.category === 'invest') invested += t.amount;
     else if (isSpend(t.category)) {
       spent += t.amount;
       by[sliceOf(t.category)] += t.amount;
     }
   }
-  return { month, income, spent, left: income - spent, by };
+  return { month, income, spent, invested, left: income - spent - invested, by };
 }
+/** Investing more than was left after spending is not overspending. The rest came out of savings. */
+export const leftName = (f: Flow) => (f.left >= 0 ? 'Left over' : f.spent <= f.income ? 'From savings' : 'Overspent');
 
 export interface Part {
   key: SliceKey;
@@ -83,6 +89,10 @@ export function partsOf(f: Flow) {
   const rest = small.map((p) => p.key as Slice);
   const ring = small.length > 1 ? [...full.slice(0, 5), { key: 'rest' as const, value: small.reduce((a, p) => a + p.value, 0) }] : [...full];
   if (small.length < 2) rest.length = 0;
+  if (f.invested > 0) {
+    full.push({ key: 'invest', value: f.invested });
+    ring.push({ key: 'invest', value: f.invested });
+  }
   if (f.left > 0) {
     full.push({ key: 'left', value: f.left });
     ring.push({ key: 'left', value: f.left });
@@ -91,7 +101,7 @@ export function partsOf(f: Flow) {
   const total = ring.reduce((a, p) => a + p.value, 0);
   return { ring, full, rest, total };
 }
-export const partValue = (f: Flow, key: SliceKey, rest: Slice[]) => (key === 'left' ? f.left : key === 'rest' ? rest.reduce((a, k) => a + f.by[k], 0) : f.by[key]);
+export const partValue = (f: Flow, key: SliceKey, rest: Slice[]) => (key === 'left' ? f.left : key === 'invest' ? f.invested : key === 'rest' ? rest.reduce((a, k) => a + f.by[k], 0) : f.by[key]);
 
 /** Running total of spending for each day of a month. */
 export function runningSpend(tx: Transaction[], month: string, days = daysInMonth(month)) {
@@ -171,7 +181,7 @@ export function findRepeating(tx: Transaction[], today: string): Upcoming[] {
   const groups = new Map<string, Transaction[]>();
   const from = addDays(today, -130);
   for (const t of tx) {
-    if (t.date < from || t.category === 'transfer') continue;
+    if (t.date < from || t.category === 'transfer' || t.fromPay) continue;
     const key = t.accountId + '|' + (t.amount < 0) + '|' + t.name.toLowerCase().replace(/[^a-z ]/g, '').trim();
     groups.set(key, [...(groups.get(key) ?? []), t]);
   }

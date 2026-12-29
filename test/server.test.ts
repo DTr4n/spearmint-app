@@ -1,11 +1,12 @@
 import { afterAll, beforeAll, beforeEach, expect, test, vi } from 'vitest';
 import { getPlatformProxy } from 'wrangler';
-import { fromPlaid, merchantOf } from '../src/shared/categories';
+import { BROKERS, fromPlaid, merchantOf, sortOut } from '../src/shared/categories';
 import type { AppData, TransactionRow } from '../src/shared/types';
 import { open, seal } from '../src/worker/crypto';
 import type { Env } from '../src/worker/env';
 import app from '../src/worker/index';
-import { saveTransactions, syncNext } from '../src/worker/sync';
+import { addDays, todayIn } from '../src/shared/dates';
+import { postContributions, saveTransactions, syncNext } from '../src/worker/sync';
 
 type Data = Omit<AppData, 'transactions'> & { transactions: TransactionRow[] };
 let env: Env;
@@ -23,7 +24,7 @@ afterAll(() => stop());
 beforeEach(async () => {
   vi.unstubAllGlobals();
   env.PLAID_ENV = 'mock';
-  await env.DB.batch(['items', 'accounts', 'transactions', 'balances', 'cards', 'settings', 'rules'].map((t) => env.DB.prepare('DELETE FROM ' + t)));
+  await env.DB.batch(['items', 'accounts', 'transactions', 'balances', 'cards', 'settings', 'rules', 'contributions'].map((t) => env.DB.prepare('DELETE FROM ' + t)));
 });
 
 const send = (method: string, path: string, body?: unknown, opts: { host?: string; headers?: object; env?: Partial<Env> } = {}) =>
@@ -257,7 +258,7 @@ test('an empty cursor means the history is still on its way, and other loans get
 
 test('typed-in accounts count toward net worth and can be changed or removed', async () => {
   const { id } = await call<{ id: string }>('POST', 'accounts', { name: 'Car', balance: 900000 });
-  await call('POST', 'accounts', { name: 'Loan from family', balance: 100000, debt: true });
+  await call('POST', 'accounts', { name: 'Loan from family', balance: 100000, group: 'loan' });
   expect((await data()).snapshots.at(-1)!.net).toBe(800000);
   await call('PATCH', 'accounts/' + id, { balance: 850000 });
   expect((await data()).snapshots.at(-1)!.net).toBe(750000);
@@ -336,12 +337,14 @@ test('the app and the database agree on which purchases are from the same place'
 test('an older database is brought up to date without losing anything', async () => {
   const { prepareDatabase } = await import('../src/worker/schema?again' as string);
   await env.DB.batch(
-    ['DROP TABLE transactions', 'DROP TABLE rules', 'ALTER TABLE items DROP COLUMN logo', 'ALTER TABLE items DROP COLUMN color', 'DELETE FROM schema_version WHERE version > 1',
+    ['DROP TABLE transactions', 'DROP TABLE rules', 'DROP TABLE contributions', 'ALTER TABLE items DROP COLUMN logo', 'ALTER TABLE items DROP COLUMN color', 'DELETE FROM schema_version WHERE version > 1',
       "CREATE TABLE transactions (id TEXT PRIMARY KEY, account_id TEXT NOT NULL, date TEXT NOT NULL, name TEXT NOT NULL, amount INTEGER NOT NULL, category TEXT NOT NULL, user_category TEXT, plaid_category TEXT, pending INTEGER NOT NULL DEFAULT 0, reviewed INTEGER NOT NULL DEFAULT 0)",
+      "INSERT INTO transactions VALUES ('e', 'a', '2026-12-02', 'E*TRADE ACH', 5000, 'transfer', NULL, 'TRANSFER_OUT_ACCOUNT_TRANSFER', 0, 1)",
       "INSERT INTO transactions VALUES ('u', 'a', '2026-12-01', 'Uber', 540, 'other', 'travel', 'TRANSPORTATION_TAXIS_AND_RIDE_SHARES', 0, 1)"].map((s) => env.DB.prepare(s)),
   );
   await prepareDatabase(env.DB);
-  expect(await env.DB.prepare('SELECT category, user_category, user_name, merchant, reviewed FROM transactions').first()).toEqual({ category: 'transport', user_category: 'travel', user_name: null, merchant: 'uber', reviewed: 1 });
+  expect(await env.DB.prepare("SELECT category, user_category, user_name, merchant, reviewed FROM transactions WHERE id = 'u'").first()).toEqual({ category: 'transport', user_category: 'travel', user_name: null, merchant: 'uber', reviewed: 1 });
+  expect(await env.DB.prepare("SELECT category FROM transactions WHERE id = 'e'").first('category')).toBe('invest');
 });
 
 test("a bank's logo is asked for once, and bad ones are ignored", async () => {
@@ -379,4 +382,35 @@ test('a bank sign-in is not used up when the token could not be saved', async ()
   env.TOKEN_KEY = btoa('x'.repeat(32));
   expect((await send('POST', 'items', { publicToken: 'p', institutionName: 'B'.repeat(300) })).status).toBe(400);
   expect(asked).toBe(0);
+});
+
+test('contributions are added to a typed-in account once, and never to a synced one', async () => {
+  const today = todayIn('UTC');
+  const { id: typed } = await call<{ id: string }>('POST', 'accounts', { name: 'Fidelity 401(k)', balance: 1000000, group: 'investment' });
+  await connect('summit', 'investments');
+  const plan = { name: '401(k)', amount: 25000, match: 10000, every: 'week', anchor: today, since: 'year' };
+  const { id } = await call<{ id: string }>('POST', 'contributions', { ...plan, accountId: typed });
+  await call('POST', 'contributions', { ...plan, accountId: '401k' });
+  const balances = async () => Object.fromEntries((await data()).accounts.map((a) => [a.id, a.balance]));
+  expect(await balances()).toEqual({ [typed]: 1000000, '401k': 5248012 });
+  const later = addDays(today, 15);
+  await Promise.all([postContributions(env, later), postContributions(env, later)]);
+  await postContributions(env, later);
+  expect(await balances()).toEqual({ [typed]: 1070000, '401k': 5248012 });
+  await call('PATCH', 'contributions/' + id, { stop: true });
+  await postContributions(env, addDays(today, 60));
+  expect((await balances())[typed]).toBe(1070000);
+  expect((await data()).contributions.find((c) => c.id === id)).toMatchObject({ amount: 25000, match: 10000, endOn: today });
+  await call('DELETE', 'contributions/' + id);
+  expect((await data()).contributions).toHaveLength(1);
+  for (const bad of [{ amount: 0 }, { every: 'daily' }, { anchor: '2026-02-31' }, { accountId: 'nope' }, { match: -5 }]) expect((await send('POST', 'contributions', { ...plan, ...bad })).status).toBe(400);
+});
+
+test('deposits to a brokerage count as investing, in new and old data', async () => {
+  expect(sortOut('TRANSFER_OUT_ACCOUNT_TRANSFER', 'E*TRADE ACH TRNSFR', 50)).toBe('invest');
+  expect(sortOut('TRANSFER_OUT_ACCOUNT_TRANSFER', 'To savings', 50)).toBe('transfer');
+  expect(sortOut('TRANSFER_IN_ACCOUNT_TRANSFER', 'E*TRADE ACH TRNSFR', -50)).toBe('transfer');
+  expect(sortOut('LOAN_PAYMENTS_CREDIT_CARD_PAYMENT', 'Fidelity card', 50)).toBe('transfer');
+  const { default: sql } = (await import('../src/worker/schema.ts?raw' as string)) as { default: string };
+  for (const b of BROKERS) expect(sql).toContain(`'%${b}%'`);
 });

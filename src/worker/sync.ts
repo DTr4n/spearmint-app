@@ -1,4 +1,5 @@
-import { fromPlaid } from '../shared/categories';
+import { sortOut } from '../shared/categories';
+import { datesOf, type Every } from '../shared/contributions';
 import { addDays, todayIn } from '../shared/dates';
 import type { Group } from '../shared/types';
 import { open } from './crypto';
@@ -60,9 +61,10 @@ export function saveAccounts(env: Env, itemId: string, accounts: PlaidAccount[])
 export function saveTransactions(env: Env, page: Pick<SyncResponse, 'added' | 'modified' | 'removed'>, reviewFrom: string) {
   const rows = [...page.added, ...page.modified].map((t: PlaidTransaction) => {
     const detailed = t.personal_finance_category?.detailed ?? null;
+    const name = t.merchant_name || t.name;
     return [
-      t.transaction_id, t.account_id, t.date, t.merchant_name || t.name, cents(t.amount),
-      fromPlaid(detailed), detailed, t.pending ? 1 : 0, t.date < reviewFrom ? 1 : 0, t.pending_transaction_id,
+      t.transaction_id, t.account_id, t.date, name, cents(t.amount),
+      sortOut(detailed, name + ' ' + t.name, t.amount), detailed, t.pending ? 1 : 0, t.date < reviewFrom ? 1 : 0, t.pending_transaction_id,
     ];
   });
   const statements: D1PreparedStatement[] = [];
@@ -194,9 +196,33 @@ export async function syncStep(env: Env, item: ItemRow, today: string): Promise<
   }
 }
 
+/** Adds contributions that have come due to accounts the person typed in. A synced account already has them in its balance. */
+export async function postContributions(env: Env, today: string) {
+  const { results } = await env.DB.prepare(
+    `SELECT c.* FROM contributions c JOIN accounts a ON a.id = c.account_id
+     WHERE a.item_id IS NULL AND a.closed = 0 AND c.posted_to < ?1 AND (c.end_on IS NULL OR c.end_on > c.posted_to)`,
+  )
+    .bind(today)
+    .all<{ id: string; account_id: string; amount: number; employer: number; every: Every; anchor: string; start_on: string; end_on: string | null; posted_to: string }>();
+  if (!results.length) return;
+  await env.DB.batch([
+    ...results.flatMap((c) => {
+      const after = addDays(c.posted_to, 1);
+      const n = datesOf(c.every, c.anchor, c.start_on > after ? c.start_on : after, c.end_on && c.end_on < today ? c.end_on : today).length;
+      return [
+        // Checking posted_to again means two runs at once can't add the same money twice.
+        env.DB.prepare('UPDATE accounts SET balance = balance + ?2 WHERE id = ?1 AND EXISTS (SELECT 1 FROM contributions WHERE id = ?3 AND posted_to = ?4)').bind(c.account_id, n * (c.amount + c.employer), c.id, c.posted_to),
+        env.DB.prepare('UPDATE contributions SET posted_to = ?2 WHERE id = ?1 AND posted_to = ?3').bind(c.id, today, c.posted_to),
+      ];
+    }),
+    ...snapshot(env, today),
+  ]);
+}
+
 /** The scheduled job: one step for whichever login has waited longest. */
 export async function syncNext(env: Env) {
   const today = await getToday(env);
+  await postContributions(env, today);
   const item = await env.DB.prepare(
     `SELECT * FROM items WHERE status != 'removed'
        AND (sync_day IS NULL OR sync_day < ?1 OR (status = 'ok' AND (page_cursor IS NOT NULL OR history_ready = 0)))

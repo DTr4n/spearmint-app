@@ -17,6 +17,7 @@ export const Leaf = ({ size }: { size: number }) => (
 /** A color belongs to its category everywhere, whatever its rank that month. */
 export function colorOf(c: Category | SliceKey) {
   if (c === 'left' || c === 'income') return 'var(--mint)';
+  if (c === 'invest') return 'var(--inv)';
   if (c === 'rest' || c === 'transfer') return 'var(--c8)';
   return `var(--c${SLICES.indexOf(isSpend(c) ? sliceOf(c) : c) + 1})`;
 }

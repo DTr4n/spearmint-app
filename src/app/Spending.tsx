@@ -3,7 +3,7 @@ import { categoryName, isSpend } from '../shared/categories';
 import { daysInMonth } from '../shared/dates';
 import type { Transaction } from '../shared/types';
 import { MonthPicker, useFlow } from './Home';
-import { axisLabel, dayLabel, flowOf, monthName, monthOf, rankCards, rateNow, runningSpend, shiftMonth, shortMonth, sliceName, sliceOf, ticks, usd, type Slice, type SliceKey } from './model';
+import { axisLabel, dayLabel, flowOf, leftName, monthName, monthOf, rankCards, rateNow, runningSpend, shiftMonth, shortMonth, sliceName, sliceOf, ticks, usd, type Slice, type SliceKey } from './model';
 import { useStore } from './store';
 import { Icon } from './icons';
 import { Identify } from './Identify';
@@ -52,8 +52,8 @@ function FlowChart() {
         <path d={`M0 ${50 - TALL / 2}H1V${50 + TALL / 2}H0Z`} fill="var(--green)" />
       </svg>
       <div className="src">
-        <span className="m" style={{ display: 'block' }}>{f.cur.left >= 0 ? 'Income' : 'Spending'}</span>
-        <span className="d n" style={{ fontSize: 20 }}>{usd(f.cur.left >= 0 ? f.cur.income : f.cur.spent)}</span>
+        <span className="m" style={{ display: 'block' }}>{f.cur.left >= 0 ? 'Income' : f.cur.invested > 0 ? 'Money out' : 'Spending'}</span>
+        <span className="d n" style={{ fontSize: 20 }}>{usd(f.cur.left >= 0 ? f.cur.income : f.cur.spent + Math.max(0, f.cur.invested))}</span>
       </div>
       {links.map((k) => (
         <button key={k.key} className={'flab' + (hit(k.key) ? ' on' : '')} style={{ top: k.y + '%' }} aria-pressed={hit(k.key)} onClick={() => setSlice(slice === k.key ? null : k.key)}>
@@ -156,9 +156,12 @@ function Row({ t, open, onToggle }: { t: Transaction; open: boolean; onToggle():
   const { data, cards } = useStore();
   const account = data.accounts.find((a) => a.id === t.accountId);
   const card = cards.find((c) => c.accountId === t.accountId && c.ready);
+  let kindNote = '';
   const kind = t.unsure ? <span className="bdg w" style={{ marginLeft: 0 }}>What was this?</span> : categoryName(t.category);
+  if (t.fromPay) kindNote = 'From your pay, before it reaches your bank. You can change this on the Net worth screen, under Money you invest.';
   let tip = `${t.amount < 0 ? 'Paid into' : 'Paid from'} ${account?.name ?? 'a closed account'}.`;
   if (t.category === 'transfer') tip += ' Not counted as income or spending.';
+  else if (t.category === 'invest') tip += ' Counted as investing, not spending.';
   else if (card && isSpend(t.category) && t.amount > 0) {
     const rate = rateNow(card, t.category);
     const [best] = rankCards(cards, t.category);
@@ -178,14 +181,14 @@ function Row({ t, open, onToggle }: { t: Transaction; open: boolean; onToggle():
             <span className="m sm">{kind}</span>
           </span>
           <span className="m lg">{kind}</span>
-          <span className="m lg">{account?.name}</span>
+          <span className="m lg">{t.fromPay ? 'Your pay' : account?.name}</span>
           <span className="n" style={{ color: t.amount < 0 ? 'var(--green)' : undefined }}>{t.amount < 0 ? '+' + usd(-t.amount, true) : usd(t.amount, true)}</span>
         </span>
       </button>
       {open && (
         <div className="box">
-          {!t.unsure && <p>{tip}</p>}
-          <Identify t={t} onDone={onToggle} />
+          {!t.unsure && <p>{kindNote || tip}</p>}
+          {!t.fromPay && <Identify t={t} onDone={onToggle} />}
         </div>
       )}
     </div>
@@ -207,7 +210,8 @@ function Transactions() {
     // Mystery purchases are shown together, whichever month they are from.
     if (asking) return t.unsure && (!text || t.name.toLowerCase().includes(text));
     if (monthOf(t.date) !== month) return false;
-    if (filter && !(isSpend(t.category) && (filter === 'rest' ? rest.includes(sliceOf(t.category)) : sliceOf(t.category) === filter))) return false;
+    if (filter === 'invest' && t.category !== 'invest') return false;
+    if (filter && filter !== 'invest' && !(isSpend(t.category) && (filter === 'rest' ? rest.includes(sliceOf(t.category)) : sliceOf(t.category) === filter))) return false;
     return !text || (t.name + ' ' + categoryName(t.category)).toLowerCase().includes(text);
   });
   const days = new Map<string, Transaction[]>();
@@ -284,7 +288,8 @@ export function Spending() {
         <div className="stats">
           <Stat label="Income" value={usd(cur.income)} icon="income" color="var(--c3)" />
           <Stat label="Spending" value={usd(cur.spent)} icon="online" color="var(--c2)" />
-          <Stat label={cur.left >= 0 ? 'Left over' : 'Overspent'} value={usd(Math.abs(cur.left))} icon="left" color="var(--c1)" />
+          <Stat label="Invested" value={usd(cur.invested)} icon="invest" color="var(--inv)" />
+          <Stat label={leftName(cur)} value={usd(Math.abs(cur.left))} icon="left" color="var(--c1)" />
         </div>
         {chart === 'flow' ? <FlowChart /> : chart === 'pace' ? <PaceChart /> : <MonthsChart />}
       </section>

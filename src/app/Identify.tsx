@@ -4,7 +4,7 @@ import type { Transaction } from '../shared/types';
 import { useStore } from './store';
 import { CategoryIcon } from './ui';
 
-const OPTIONS: Category[] = [...SPEND_CATEGORIES, 'income', 'transfer'];
+const OPTIONS: Category[] = [...SPEND_CATEGORIES, 'invest', 'income', 'transfer'];
 export const pickName = (c: Category) => (c === 'transfer' ? 'Not spending' : c === 'other' ? 'Something else' : categoryName(c));
 /** Words a bank uses for many different places, so remembering them would lump unrelated purchases together. */
 const VAGUE = /^(check|atm|withdrawal|deposit|payment|transfer|venmo|zelle|paypal|cash ?app|sent to)\b/i;
@@ -14,7 +14,7 @@ export function Identify({ t, onDone }: { t: Transaction; onDone?(): void }) {
   const { data, identify, forget } = useStore();
   const bankText = t.original ?? t.name;
   const place = merchantOf(bankText);
-  const same = place ? data.transactions.filter((x) => x.id !== t.id && merchantOf(x.original ?? x.name) === place).length : 0;
+  const same = place ? data.transactions.filter((x) => !x.fromPay && x.id !== t.id && merchantOf(x.original ?? x.name) === place).length : 0;
   const [name, setName] = useState(t.original ? t.name : '');
   const [category, setCategory] = useState<Category | null>(t.unsure ? null : t.category);
   const [always, setAlways] = useState(!!place && !VAGUE.test(bankText));

@@ -16,9 +16,13 @@ export function Recap({ onClose }: { onClose(): void }) {
   const [at, setAt] = useState(0);
   const month = monthOf(data.today);
   const f = flowOf(data.transactions, month);
+  // Investing is a way of keeping money, so only spending is taken off.
+  const kept = f.income - f.spent;
   const slides: Slide[] = [];
   if (f.income > 0)
-    slides.push({ lead: f.left >= 0 ? 'You kept' : 'You went over by', big: usd(Math.abs(f.left)), text: `out of ${usd(f.income)} that came in.`, fill: f.left / f.income });
+    slides.push({ lead: kept >= 0 ? 'You kept' : 'You went over by', big: usd(Math.abs(kept)), text: `out of ${usd(f.income)} that came in.`, fill: kept / f.income });
+  if (f.invested > 0)
+    slides.push({ lead: 'You invested', big: usd(f.invested), text: f.income > 0 ? `That is ${Math.round((f.invested / f.income) * 100)}% of what came in.` : 'It came out of your savings.', fill: f.income > 0 ? f.invested / f.income : 1 });
   const [big] = SLICES.filter((s) => s !== 'rent' && f.by[s] > 0).sort((a, b) => f.by[b] - f.by[a]);
   if (big) {
     const n = data.transactions.filter((t) => monthOf(t.date) === month && isSpend(t.category) && sliceOf(t.category) === big).length;

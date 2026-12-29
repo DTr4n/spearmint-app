@@ -1,4 +1,5 @@
 import { isCategory, isSpend } from '../shared/categories';
+import { isEvery } from '../shared/contributions';
 import { addDays, addMonths, isTimeZone, todayIn } from '../shared/dates';
 import { signedIn } from './access';
 import { open, seal } from './crypto';
@@ -6,7 +7,7 @@ import type { Env } from './env';
 import { breakMockLogin, MOCK_BANKS } from './mockPlaid';
 import { prepareDatabase } from './schema';
 import { plaid, PlaidError, type PlaidAccount } from './plaid';
-import { getToday, saveAccounts, snapshot, syncNext, syncStep, type ItemRow } from './sync';
+import { getToday, postContributions, saveAccounts, snapshot, syncNext, syncStep, type ItemRow } from './sync';
 
 class Refused extends Error {
   constructor(
@@ -56,6 +57,7 @@ const getItem = async (env: Env, id: string) => {
 async function getData(env: Env) {
   const tz = (await env.DB.prepare("SELECT value FROM settings WHERE key = 'timezone'").first<string>('value')) ?? 'UTC';
   const today = todayIn(tz);
+  await postContributions(env, today);
   const list = (sql: string, ...args: unknown[]) => env.DB.prepare(sql).bind(...args);
   const parts = await env.DB.batch<{ j: string }>([
     list(`SELECT json_group_array(json_object('id', id, 'kind', kind, 'institutionId', institution_id, 'name', institution_name, 'status', status,
@@ -67,14 +69,14 @@ async function getData(env: Env) {
             'closed', json(iif(closed, 'true', 'false')))) j FROM accounts`),
     list(
       // A loan or card also lists the payments it receives. The money already counted when it left checking,
-      // so those rows are transfers, whatever Plaid calls them.
+      // so those rows are transfers, whatever Plaid calls them. The same goes for moves inside an investment account.
       // What the person said about one purchase comes first, then what they said about every purchase from there.
       `SELECT json_group_array(json_array(id, account_id, date, coalesce(user_name, rule_name, name), amount,
               coalesce(user_category, iif(own, 'transfer', coalesce(rule_category, category))), pending, max(reviewed, rule_category IS NOT NULL),
               user_category IS NULL AND rule_category IS NULL AND NOT own AND (category = 'other' OR coalesce(plaid_category, '') LIKE '%\\_FROM\\_APPS' ESCAPE '\\'),
               iif(coalesce(user_name, rule_name) IS NULL, NULL, name), rule_category IS NOT NULL)) j
        FROM (SELECT t.*, r.name rule_name, r.category rule_category,
-                    coalesce(a.grp = 'loan' OR (a.grp = 'card' AND t.plaid_category LIKE 'LOAN\\_PAYMENTS%' ESCAPE '\\'), 0) own
+                    coalesce(a.grp = 'loan' OR (a.grp = 'investment' AND t.category = 'invest') OR (a.grp = 'card' AND t.plaid_category LIKE 'LOAN\\_PAYMENTS%' ESCAPE '\\'), 0) own
              FROM transactions t LEFT JOIN accounts a ON a.id = t.account_id LEFT JOIN rules r ON r.merchant = t.merchant
              WHERE t.date >= ?1 ORDER BY t.date DESC, t.id)`,
       addMonths(today, -12).slice(0, 8) + '01',
@@ -89,11 +91,13 @@ async function getData(env: Env) {
     ),
     list(`SELECT json_group_array(json_object('accountId', account_id, 'rates', json(rates), 'capCategory', cap_category, 'capAmount', cap_amount)) j FROM cards`),
     list('SELECT CAST(count(*) AS TEXT) j FROM items'),
+    list(`SELECT json_group_array(json_object('id', id, 'name', name, 'accountId', account_id, 'amount', amount, 'match', employer, 'every', every,
+            'anchor', anchor, 'startOn', start_on, 'endOn', end_on)) j FROM (SELECT * FROM contributions ORDER BY end_on IS NOT NULL, start_on)`),
   ]);
-  const [items, accounts, transactions, snapshots, cards, slots] = parts.map((p) => p.results[0].j);
+  const [items, accounts, transactions, snapshots, cards, slots, contributions] = parts.map((p) => p.results[0].j);
   return raw(
     `{"env":${JSON.stringify(env.PLAID_ENV)},"today":"${today}","timezone":${JSON.stringify(tz)},"slotsUsed":${slots},"items":${items},` +
-      `"accounts":${accounts},"transactions":${transactions},"snapshots":${snapshots},"cards":${cards}}`,
+      `"accounts":${accounts},"transactions":${transactions},"snapshots":${snapshots},"cards":${cards},"contributions":${contributions}}`,
   );
 }
 
@@ -174,6 +178,7 @@ async function loadSample(env: Env) {
   ];
   await env.DB.batch([
     env.DB.prepare('INSERT OR REPLACE INTO balances (date, account_id, balance) SELECT value ->> 0, value ->> 1, value ->> 2 FROM json_each(?1)').bind(JSON.stringify(rows)),
+    env.DB.prepare("INSERT OR IGNORE INTO contributions (id, name, account_id, amount, employer, every, anchor, start_on, posted_to) VALUES ('sample', '401(k)', '401k', 25000, 10000, '2weeks', '2025-01-09', ?1, ?2)").bind(addMonths(today, -12).slice(0, 8) + '01', today),
     ...rates.map((r) => env.DB.prepare('INSERT OR IGNORE INTO cards (account_id, rates, cap_category, cap_amount) VALUES (?1, ?2, ?3, ?4)').bind(r[0], JSON.stringify(r[1]), r[2], r[3])),
   ]);
 }
@@ -242,10 +247,10 @@ async function handle(req: Request, env: Env): Promise<Response> {
       return json({});
     case 'POST accounts': {
       const newId = 'manual-' + crypto.randomUUID();
-      const debt = b.debt === true;
+      const grp = b.group === 'loan' || b.group === 'investment' ? b.group : 'other';
       const value = Math.abs(amount(b.balance, 'amount'));
       await env.DB.batch([
-        env.DB.prepare('INSERT INTO accounts (id, name, grp, balance) VALUES (?1, ?2, ?3, ?4)').bind(newId, text(b.name, 'name', 60), debt ? 'loan' : 'other', debt ? -value : value),
+        env.DB.prepare('INSERT INTO accounts (id, name, grp, balance) VALUES (?1, ?2, ?3, ?4)').bind(newId, text(b.name, 'name', 60), grp, grp === 'loan' ? -value : value),
         ...snapshot(env, await getToday(env)),
       ]);
       return json({ id: newId });
@@ -259,6 +264,33 @@ async function handle(req: Request, env: Env): Promise<Response> {
       if (!r.meta.changes) throw new Refused(404, 'Only accounts you typed in can be edited.');
       return json({});
     }
+    case 'POST contributions': {
+      const today = await getToday(env);
+      const { every, anchor, since } = b;
+      const each = amount(b.amount, 'amount');
+      const employer = amount(b.match ?? 0, "employer's amount");
+      if (each <= 0 || employer < 0) throw new Refused(400, 'Check the amount.');
+      if (!isEvery(every)) throw new Refused(400, 'Check how often it happens.');
+      if (typeof anchor !== 'string' || !/^\d{4}-\d\d-\d\d$/.test(anchor) || Number.isNaN(Date.parse(anchor)) || addDays(anchor, 0) !== anchor || anchor > addDays(today, 1) || anchor < addMonths(today, -24))
+        throw new Refused(400, 'Pick a payday from the last two years.');
+      const into = b.accountId == null ? null : text(b.accountId, 'account');
+      if (into && !(await env.DB.prepare("SELECT 1 FROM accounts WHERE id = ?1 AND closed = 0 AND grp = 'investment'").bind(into).first())) throw new Refused(400, 'Check the account.');
+      const start = since === 'year' ? addMonths(today, -12).slice(0, 8) + '01' : since === 'next' ? addDays(today, 1) : today.slice(0, 8) + '01';
+      const newId = crypto.randomUUID();
+      // The balance the person typed in already holds everything up to today.
+      await env.DB.prepare('INSERT INTO contributions (id, name, account_id, amount, employer, every, anchor, start_on, posted_to) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)')
+        .bind(newId, text(b.name, 'name', 60), into, each, employer, every, anchor, start, today)
+        .run();
+      return json({ id: newId });
+    }
+    case 'PATCH contributions/:id': {
+      if (b.stop !== true) throw new Refused(400, 'Nothing to change.');
+      await env.DB.prepare('UPDATE contributions SET end_on = ?2 WHERE id = ?1 AND end_on IS NULL').bind(id, await getToday(env)).run();
+      return json({});
+    }
+    case 'DELETE contributions/:id':
+      await env.DB.prepare('DELETE FROM contributions WHERE id = ?1').bind(id).run();
+      return json({});
     case 'DELETE accounts/:id':
       await env.DB.batch([
         env.DB.prepare('UPDATE accounts SET closed = 1 WHERE id = ?1 AND item_id IS NULL').bind(id),

@@ -15,15 +15,18 @@ export const CATEGORIES = {
 } as const;
 
 export type SpendCategory = keyof typeof CATEGORIES;
-/** `transfer` is money moving between your own accounts. It never counts as income or spending. */
-export type Category = SpendCategory | 'income' | 'transfer';
+/**
+ * `transfer` is money moving between your own accounts. It never counts as income or spending.
+ * `invest` is money put into investments. It isn't spending, but it is part of where income goes.
+ */
+export type Category = SpendCategory | 'income' | 'transfer' | 'invest';
 
 export const SPEND_CATEGORIES = Object.keys(CATEGORIES) as SpendCategory[];
 export const isSpend = (c: string): c is SpendCategory => c in CATEGORIES;
 export const isCategory = (c: unknown): c is Category =>
-  typeof c === 'string' && (Object.hasOwn(CATEGORIES, c) || c === 'income' || c === 'transfer');
+  typeof c === 'string' && (Object.hasOwn(CATEGORIES, c) || c === 'income' || c === 'transfer' || c === 'invest');
 export const categoryName = (c: Category) =>
-  c === 'income' ? 'Income' : c === 'transfer' ? 'Transfer' : CATEGORIES[c];
+  c === 'income' ? 'Income' : c === 'transfer' ? 'Transfer' : c === 'invest' ? 'Investing' : CATEGORIES[c];
 
 const EXACT: Record<string, Category> = {
   FOOD_AND_DRINK_GROCERIES: 'groceries',
@@ -36,6 +39,7 @@ const EXACT: Record<string, Category> = {
   LOAN_PAYMENTS_CREDIT_CARD_PAYMENT: 'transfer',
   TRANSFER_IN_DEPOSIT: 'income',
   TRANSFER_OUT_WITHDRAWAL: 'other',
+  TRANSFER_OUT_INVESTMENT_AND_RETIREMENT_FUNDS: 'invest',
   GENERAL_SERVICES_INSURANCE: 'bills',
   GENERAL_SERVICES_STORAGE: 'bills',
   GENERAL_SERVICES_AUTOMOTIVE: 'transport',
@@ -63,6 +67,16 @@ export function fromPlaid(detailed: string | null | undefined): Category {
   if (!detailed) return 'other';
   return EXACT[detailed] ?? BY_PRIMARY.find(([p]) => detailed.startsWith(p))?.[1] ?? 'other';
 }
+
+/** Banks often call a deposit to a brokerage a plain transfer, so look for the brokerage's name too. */
+export const BROKERS = [
+  'e*trade', 'etrade', 'e trade', 'morgan stanley', 'fidelity', 'schwab', 'vanguard', 'robinhood', 'betterment', 'wealthfront', 'acorns', 'merrill', 'm1 finance', 'webull',
+  'interactive brokers', 'tiaa',
+];
+const PLAIN_TRANSFER = ['TRANSFER_OUT_ACCOUNT_TRANSFER', 'TRANSFER_OUT_OTHER_TRANSFER_OUT'];
+/** Sorts one transaction from what Plaid says about it. */
+export const sortOut = (detailed: string | null, name: string, amount: number): Category =>
+  amount > 0 && detailed && PLAIN_TRANSFER.includes(detailed) && BROKERS.some((b) => name.toLowerCase().includes(b)) ? 'invest' : fromPlaid(detailed);
 
 /**
  * What makes two purchases "the same place": the bank's text without the digits and punctuation that change each time.

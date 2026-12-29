@@ -1,7 +1,7 @@
 import { useId, useState } from 'react';
 import { categoryName, type SpendCategory } from '../shared/categories';
 import type { Group } from '../shared/types';
-import { comingUp, flowOf, monthName, monthOf, netHistory, partsOf, partValue, rankCards, shiftMonth, shortDate, shortMonth, sliceName, toReview, totals, usd, type Slice, type SliceKey } from './model';
+import { comingUp, flowOf, leftName, monthName, monthOf, netHistory, partsOf, partValue, rankCards, shiftMonth, shortDate, shortMonth, sliceName, toReview, totals, usd, type Slice, type SliceKey } from './model';
 import { useStore } from './store';
 import { groupIcon, Icon } from './icons';
 import { Identify } from './Identify';
@@ -92,7 +92,7 @@ function CashFlow() {
               );
             })}
             <div className="mid" aria-live="polite">
-              <span className="m">{sel ? sliceName(sel) : f.cur.left >= 0 ? 'Left over' : 'Overspent'}</span>
+              <span className="m">{sel ? sliceName(sel) : leftName(f.cur)}</span>
               <span className="d n">{usd(shown)}</span>
               <span className="m">{sel && f.cur.income > 0 ? Math.round((value / f.cur.income) * 100) + '% of income' : 'of ' + usd(f.cur.income) + ' in'}</span>
             </div>
@@ -116,9 +116,9 @@ function CashFlow() {
       )}
       <div className="hd" style={{ borderTop: '1px solid var(--line)', paddingTop: 12, marginTop: 'auto' }}>
         <p className="m">
-          You spent {usd(f.cur.spent)}.{f.prev && ` Changes are against ${f.prevName}.`}
+          You spent {usd(f.cur.spent)}{f.cur.invested > 0 && ` and invested ${usd(f.cur.invested)}`}.{f.prev && ` Changes are against ${f.prevName}.`}
         </p>
-        <More onClick={() => { if (sel === 'left') setSlice(null); go('spending'); }}>{sel && sel !== 'left' ? 'See purchases' : 'See the full flow'}</More>
+        <More onClick={() => { if (sel === 'left') setSlice(null); go('spending'); }}>{sel && sel !== 'left' ? sel === 'invest' ? 'See contributions' : 'See purchases' : 'See the full flow'}</More>
       </div>
     </section>
   );

@@ -97,6 +97,27 @@ WHERE category = 'other';
 ALTER TABLE items ADD COLUMN logo TEXT;   -- null: not asked yet, empty: Plaid has none
 ALTER TABLE items ADD COLUMN color TEXT;
 `,
+  `
+-- Money invested straight from pay, which no bank account ever sees.
+CREATE TABLE IF NOT EXISTS contributions (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  account_id TEXT,
+  amount INTEGER NOT NULL,                 -- cents each time, from the person's pay
+  employer INTEGER NOT NULL DEFAULT 0,     -- cents each time, added by the employer
+  every TEXT NOT NULL,                     -- 'week', '2weeks', 'twice' or 'month'
+  anchor TEXT NOT NULL,                    -- any day it happened, which sets the rhythm
+  start_on TEXT NOT NULL,
+  end_on TEXT,
+  posted_to TEXT NOT NULL                  -- the last day already added to a typed-in account
+);
+-- Transfers to a brokerage used to be sorted with every other transfer.
+UPDATE transactions SET category = 'invest'
+WHERE amount > 0 AND category = 'transfer' AND (plaid_category = 'TRANSFER_OUT_INVESTMENT_AND_RETIREMENT_FUNDS'
+  OR (plaid_category IN ('TRANSFER_OUT_ACCOUNT_TRANSFER', 'TRANSFER_OUT_OTHER_TRANSFER_OUT') AND (
+    name LIKE '%e*trade%' OR name LIKE '%etrade%' OR name LIKE '%e trade%' OR name LIKE '%morgan stanley%' OR name LIKE '%fidelity%' OR name LIKE '%schwab%' OR name LIKE '%vanguard%' OR name LIKE '%robinhood%' OR name LIKE '%betterment%'
+    OR name LIKE '%wealthfront%' OR name LIKE '%acorns%' OR name LIKE '%merrill%' OR name LIKE '%m1 finance%' OR name LIKE '%webull%' OR name LIKE '%interactive brokers%' OR name LIKE '%tiaa%')));
+`,
 ];
 
 let ready = false;

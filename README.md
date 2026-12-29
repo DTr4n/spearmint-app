@@ -57,6 +57,7 @@ Do this only after everything works in Sandbox. Plaid's Trial plan allows **10 b
 | Made-up banks | `src/worker/mockPlaid.ts` |
 | Database tables, set up by the app on first use | `src/worker/schema.ts` |
 
+- **Investing** is its own part of cash flow. Bank transfers to a brokerage count by themselves. Money invested straight from pay, such as a 401(k), is set up once on the Net worth screen and counts as both income and invested.
 - **Syncing** runs every 10 minutes, but each run does one small step for one bank, and each bank finishes once a day. That keeps it inside the free plan's limits.
 - **Net worth history** is a copy of every balance, saved daily. Plaid only shares current balances, so the line starts the day you connect. An account added later counts at its first known balance for earlier days.
 - **Transfers and card payments** never count as income or spending.

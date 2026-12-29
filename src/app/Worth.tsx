@@ -3,6 +3,7 @@ import { addMonths, daysBetween } from '../shared/dates';
 import type { Account } from '../shared/types';
 import { api } from './api';
 import { BankLogo } from './BankLogo';
+import { Investing } from './Contributions';
 import { GROUP_COLOR, GROUPS } from './Home';
 import { accountIcon, groupIcon, Icon } from './icons';
 import { axisLabel, monthOf, netHistory, shortDate, shortMonth, ticks, totals, usd } from './model';
@@ -172,6 +173,7 @@ export function Worth() {
             </section>
           );
         })}
+        <Investing />
       </div>
       <div>
         <button className="bt" onClick={() => open({ name: 'add' })}>

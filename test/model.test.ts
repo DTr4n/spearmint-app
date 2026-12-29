@@ -1,13 +1,14 @@
 import { expect, test } from 'vitest';
 import * as m from '../src/app/model';
 import type { Category } from '../src/shared/categories';
+import { asTransactions, datesOf, nextDate } from '../src/shared/contributions';
 import { addMonths, todayIn } from '../src/shared/dates';
-import type { Account, AppData, Transaction } from '../src/shared/types';
+import type { Account, AppData, Contribution, Transaction } from '../src/shared/types';
 
 let n = 0;
 const tx = (date: string, amount: number, category: Category, name = 'Shop', accountId = 'card'): Transaction => ({ id: 't' + n++, accountId, date, name, amount, category, pending: false, reviewed: true, unsure: false, original: null, remembered: false });
 const acct = (o: Partial<Account>): Account => ({ id: 'card', itemId: 'i', name: 'Card', mask: null, group: 'card', subtype: null, balance: 0, available: null, limit: null, apr: null, dueDate: null, dueAmount: null, minDue: null, closed: false, ...o });
-const data = (o: Partial<AppData>): AppData => ({ env: 'mock', today: '2026-12-28', timezone: 'UTC', slotsUsed: 0, items: [], accounts: [], transactions: [], snapshots: [], cards: [], ...o });
+const data = (o: Partial<AppData>): AppData => ({ env: 'mock', today: '2026-12-28', timezone: 'UTC', slotsUsed: 0, items: [], accounts: [], transactions: [], snapshots: [], cards: [], contributions: [], ...o });
 
 test('cash flow leaves out transfers and subtracts refunds', () => {
   const f = m.flowOf([tx('2026-12-01', -300000, 'income'), tx('2026-12-02', 10000, 'groceries'), tx('2026-12-03', -2500, 'groceries'), tx('2026-12-04', 90000, 'transfer'), tx('2026-12-05', 1500, 'streaming'), tx('2026-11-05', 9, 'gas')], '2026-12');
@@ -89,4 +90,28 @@ test('money and dates read correctly', () => {
   expect(addMonths('2026-01-31', 1)).toBe('2026-02-28');
   expect(todayIn('America/Los_Angeles', new Date('2026-12-29T03:00:00Z'))).toBe('2026-12-28');
   expect(m.quarterStart('2026-12-28')).toBe('2026-10-01');
+});
+
+test('contributions fall on the right days', () => {
+  expect(datesOf('2weeks', '2026-12-11', '2026-11-01', '2026-12-31')).toEqual(['2026-11-13', '2026-11-27', '2026-12-11', '2026-12-25']);
+  expect(datesOf('week', '2026-12-28', '2026-12-28', '2026-12-28')).toEqual(['2026-12-28']);
+  expect(datesOf('month', '2026-01-31', '2026-01-15', '2026-04-30')).toEqual(['2026-01-31', '2026-02-28', '2026-03-31', '2026-04-30']);
+  expect(datesOf('twice', '2026-12-01', '2026-02-10', '2026-03-15')).toEqual(['2026-02-15', '2026-02-28', '2026-03-15']);
+  expect(datesOf('month', '2026-12-05', '2026-12-06', '2026-12-01')).toEqual([]);
+});
+
+test('money from pay counts once as income and once as invested', () => {
+  const c: Contribution = { id: 'c', name: '401(k)', accountId: null, amount: 25000, match: 10000, every: '2weeks', anchor: '2026-12-11', startOn: '2026-12-01', endOn: null };
+  const bank = [tx('2026-12-11', -200000, 'income'), tx('2026-12-12', 50000, 'gas'), tx('2026-12-15', 15000, 'invest')];
+  const f = m.flowOf([...bank, ...asTransactions([c], '2025-01-01', '2026-12-28')], '2026-12');
+  expect(f).toMatchObject({ income: 270000, spent: 50000, invested: 85000, left: 135000 });
+  const p = m.partsOf(f);
+  expect(p.ring.slice(-2).map((x) => x.key)).toEqual(['invest', 'left']);
+  expect(p.total).toBe(f.income);
+  expect(asTransactions([{ ...c, endOn: '2026-12-20' }], '2025-01-01', '2026-12-28')).toHaveLength(2);
+  expect(nextDate(c, '2026-12-28')).toBe('2027-01-08');
+  expect(nextDate({ ...c, endOn: '2026-12-20' }, '2026-12-28')).toBeNull();
+  // A made-up paycheck must not be mistaken for a real payday.
+  expect(m.findRepeating(asTransactions([{ ...c, startOn: '2026-06-01' }], '2025-01-01', '2026-12-28'), '2026-12-28')).toEqual([]);
+  expect(m.leftName(m.flowOf([tx('2026-12-01', -100, 'income'), tx('2026-12-02', 500, 'invest')], '2026-12'))).toBe('From savings');
 });
