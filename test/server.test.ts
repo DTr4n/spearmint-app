@@ -369,3 +369,14 @@ test("a bank's logo is asked for once, and bad ones are ignored", async () => {
   institution = { logo: '"><script>', primary_color: 'red;x' };
   expect(await look()).toEqual({ logo: null, color: null, status: 'ok' });
 });
+
+test('a bank sign-in is not used up when the token could not be saved', async () => {
+  env.PLAID_ENV = 'sandbox';
+  Object.assign(env, { PLAID_CLIENT_ID: 'id', PLAID_SECRET: 'secret', TOKEN_KEY: 'short' });
+  let asked = 0;
+  vi.stubGlobal('fetch', async () => (asked++, Response.json({ access_token: 'a', item_id: 'i' })));
+  expect((await send('POST', 'items', { publicToken: 'p', institutionName: 'Bank' })).status).toBe(500);
+  env.TOKEN_KEY = btoa('x'.repeat(32));
+  expect((await send('POST', 'items', { publicToken: 'p', institutionName: 'B'.repeat(300) })).status).toBe(400);
+  expect(asked).toBe(0);
+});

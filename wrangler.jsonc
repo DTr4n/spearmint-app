@@ -27,5 +27,6 @@
     "ACCESS_TEAM": "https://little-silence-d350.cloudflareaccess.com",
     "ACCESS_AUD": "d5763211d2b1795a9b3dd25036310f3ad816b339ce1b736efa1dca95cc8cccc9"
   },
-  "observability": { "enabled": true }
+  // Keep error messages, but not a record of every visit.
+  "observability": { "enabled": true, "logs": { "enabled": true, "invocation_logs": false } }
 }

@@ -121,10 +121,12 @@ async function linkToken(env: Env, b: Body) {
 
 async function connect(env: Env, b: Body) {
   const kind = b.kind === 'investments' ? 'investments' : 'bank';
-  const { access_token, item_id } = await plaid<{ access_token: string; item_id: string }>(env, '/item/public_token/exchange', {
-    public_token: text(b.publicToken, 'bank sign-in', 500),
-  });
+  const public_token = text(b.publicToken, 'bank sign-in', 500);
+  const name = text(b.institutionName || 'Bank', 'bank name');
   const today = await getToday(env);
+  // Find out about a missing or broken key now, not after Plaid has handed over a token that then can't be saved.
+  await seal(env.TOKEN_KEY, 'check', 'check');
+  const { access_token, item_id } = await plaid<{ access_token: string; item_id: string }>(env, '/item/public_token/exchange', { public_token });
   // Save the token before anything else can fail. A lost token is a wasted Trial slot.
   await env.DB.prepare(
     `INSERT INTO items (id, kind, institution_id, institution_name, access_token, history_ready, created_on) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
@@ -132,7 +134,7 @@ async function connect(env: Env, b: Body) {
   )
     .bind(
       item_id, kind, typeof b.institutionId === 'string' ? b.institutionId : null,
-      text(b.institutionName || 'Bank', 'bank name'), await seal(env.TOKEN_KEY, item_id, access_token), kind === 'investments' ? 1 : 0, today,
+      name, await seal(env.TOKEN_KEY, item_id, access_token), kind === 'investments' ? 1 : 0, today,
     )
     .run();
   const { accounts } = await plaid<{ accounts: PlaidAccount[] }>(env, '/accounts/get', { access_token }).catch(() => ({ accounts: [] }));
