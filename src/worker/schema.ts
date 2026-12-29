@@ -93,6 +93,10 @@ UPDATE transactions SET category = CASE
   ELSE category END
 WHERE category = 'other';
 `,
+  `
+ALTER TABLE items ADD COLUMN logo TEXT;   -- null: not asked yet, empty: Plaid has none
+ALTER TABLE items ADD COLUMN color TEXT;
+`,
 ];
 
 let ready = false;

@@ -59,7 +59,8 @@ async function getData(env: Env) {
   const list = (sql: string, ...args: unknown[]) => env.DB.prepare(sql).bind(...args);
   const parts = await env.DB.batch<{ j: string }>([
     list(`SELECT json_group_array(json_object('id', id, 'kind', kind, 'institutionId', institution_id, 'name', institution_name, 'status', status,
-            'error', error, 'historyReady', json(iif(history_ready, 'true', 'false')), 'syncedAt', synced_at)) j
+            'error', error, 'historyReady', json(iif(history_ready, 'true', 'false')), 'syncedAt', synced_at,
+            'logo', nullif(logo, ''), 'color', color)) j
           FROM (SELECT * FROM items WHERE status != 'removed' ORDER BY created_on, institution_name)`),
     list(`SELECT json_group_array(json_object('id', id, 'itemId', item_id, 'name', name, 'mask', mask, 'group', grp, 'subtype', subtype, 'balance', balance,
             'available', available, 'limit', credit_limit, 'apr', apr, 'dueDate', due_date, 'dueAmount', due_amount, 'minDue', min_due,

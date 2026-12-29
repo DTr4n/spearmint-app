@@ -16,6 +16,8 @@ export interface ItemRow {
   page_cursor: string | null;
   history_ready: number;
   created_on: string;
+  institution_id: string | null;
+  logo: string | null;
 }
 
 const cents = (v: number) => Math.round(v * 100);
@@ -104,6 +106,24 @@ function saveLiabilities(env: Env, l: Liabilities) {
   ).bind(JSON.stringify(rows));
 }
 
+/** Asks Plaid for a bank's logo and color, once. They are only decoration, so a failure waits for the next sync. */
+async function bankLook(env: Env, itemId: string, institution_id: string) {
+  const r = await plaid<{ institution?: { logo?: string | null; primary_color?: string | null } }>(env, '/institutions/get_by_id', {
+    institution_id,
+    country_codes: ['US'],
+    options: { include_optional_metadata: true },
+  }).catch(() => null);
+  if (!r?.institution) return [];
+  const { logo, primary_color: color } = r.institution;
+  return [
+    env.DB.prepare('UPDATE items SET logo = ?2, color = ?3 WHERE id = ?1').bind(
+      itemId,
+      logo && logo.length < 100_000 && /^[A-Za-z0-9+/=]+$/.test(logo) ? logo : '',
+      color && /^#[0-9a-f]{6}$/i.test(color) ? color : null,
+    ),
+  ];
+}
+
 /** Copies every open account's balance into today's history. */
 export const snapshot = (env: Env, today: string) => [
   env.DB.prepare('DELETE FROM balances WHERE date = ?1').bind(today),
@@ -148,6 +168,7 @@ export async function syncStep(env: Env, item: ItemRow, today: string): Promise<
       });
       if (l) finish.push(saveLiabilities(env, l.liabilities));
     }
+    if (item.institution_id && item.logo == null) finish.push(...(await bankLook(env, item.id, item.institution_id)));
     await db.batch([
       ...finish,
       db

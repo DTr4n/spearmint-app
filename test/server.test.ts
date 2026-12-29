@@ -336,10 +336,36 @@ test('the app and the database agree on which purchases are from the same place'
 test('an older database is brought up to date without losing anything', async () => {
   const { prepareDatabase } = await import('../src/worker/schema?again' as string);
   await env.DB.batch(
-    ['DROP TABLE transactions', 'DROP TABLE rules', 'DELETE FROM schema_version WHERE version > 1',
+    ['DROP TABLE transactions', 'DROP TABLE rules', 'ALTER TABLE items DROP COLUMN logo', 'ALTER TABLE items DROP COLUMN color', 'DELETE FROM schema_version WHERE version > 1',
       "CREATE TABLE transactions (id TEXT PRIMARY KEY, account_id TEXT NOT NULL, date TEXT NOT NULL, name TEXT NOT NULL, amount INTEGER NOT NULL, category TEXT NOT NULL, user_category TEXT, plaid_category TEXT, pending INTEGER NOT NULL DEFAULT 0, reviewed INTEGER NOT NULL DEFAULT 0)",
       "INSERT INTO transactions VALUES ('u', 'a', '2026-12-01', 'Uber', 540, 'other', 'travel', 'TRANSPORTATION_TAXIS_AND_RIDE_SHARES', 0, 1)"].map((s) => env.DB.prepare(s)),
   );
   await prepareDatabase(env.DB);
   expect(await env.DB.prepare('SELECT category, user_category, user_name, merchant, reviewed FROM transactions').first()).toEqual({ category: 'transport', user_category: 'travel', user_name: null, merchant: 'uber', reviewed: 1 });
+});
+
+test("a bank's logo is asked for once, and bad ones are ignored", async () => {
+  const { id } = await connect('summit', 'investments');
+  env.PLAID_ENV = 'sandbox';
+  Object.assign(env, { PLAID_CLIENT_ID: 'id', PLAID_SECRET: 'secret' });
+  let asked = 0;
+  let institution: object | null = null;
+  vi.stubGlobal('fetch', async (url: string) => {
+    if (url.endsWith('/accounts/get')) return Response.json({ accounts: [] });
+    asked++;
+    return institution ? Response.json({ institution }) : Response.json({ error_code: 'INTERNAL_SERVER_ERROR', error_message: 'x' }, { status: 500 });
+  });
+  const look = async () => {
+    await call('POST', 'sync/' + id);
+    const { logo, color, status } = (await data()).items[0];
+    return { logo, color, status };
+  };
+  expect(await look()).toEqual({ logo: null, color: null, status: 'ok' });
+  institution = { logo: 'iVBORw0K', primary_color: '#E31837' };
+  expect(await look()).toEqual({ logo: 'iVBORw0K', color: '#E31837', status: 'ok' });
+  await look();
+  expect(asked).toBe(2);
+  await env.DB.prepare('UPDATE items SET logo = NULL').run();
+  institution = { logo: '"><script>', primary_color: 'red;x' };
+  expect(await look()).toEqual({ logo: null, color: null, status: 'ok' });
 });

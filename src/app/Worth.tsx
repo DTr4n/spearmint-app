@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { addMonths, daysBetween } from '../shared/dates';
 import type { Account } from '../shared/types';
 import { api } from './api';
+import { BankLogo } from './BankLogo';
 import { GROUP_COLOR, GROUPS } from './Home';
 import { accountIcon, groupIcon, Icon } from './icons';
 import { axisLabel, monthOf, netHistory, shortDate, shortMonth, ticks, totals, usd } from './model';
@@ -153,7 +154,7 @@ export function Worth() {
                   return (
                     <div key={a.id}>
                       <button className="row" aria-expanded={shown === a.id} onClick={() => setShown(shown === a.id ? null : a.id)}>
-                        <Tile icon={accountIcon(a)} color={GROUP_COLOR[g]} size={38} />
+                        {item ? <BankLogo item={item} /> : <Tile icon={accountIcon(a)} color={GROUP_COLOR[g]} size={38} />}
                         <span className="x">
                           <span className="t">
                             {a.name}

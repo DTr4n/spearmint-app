@@ -12,6 +12,9 @@ export interface Item {
   error: string | null;
   historyReady: boolean;
   syncedAt: string | null;
+  /** A base64 PNG from Plaid, and the bank's main color. Null when Plaid has none. */
+  logo: string | null;
+  color: string | null;
 }
 export interface Account {
   id: string;

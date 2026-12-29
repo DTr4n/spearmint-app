@@ -117,6 +117,10 @@ export function mockPlaid(path: string, body: Record<string, unknown>): unknown 
     if (!Object.hasOwn(MOCK_BANKS, bank)) throw new PlaidError('INVALID_PUBLIC_TOKEN', 'Unknown sample bank.');
     return { access_token: 'mock-access-' + bank, item_id: 'mock-item-' + bank };
   }
+  if (path === '/institutions/get_by_id') {
+    const colors: Record<string, string> = { harbor: '#1f5fa8', northline: '#b3402a', pinecrest: '#2f6b3c', federal: '#4a4f63', summit: '#6b4a9c', lakeview: '#0f7f8c' };
+    return { institution: { logo: null, primary_color: colors[String(body.institution_id)] ?? null } };
+  }
   const id = token.replace('mock-access-', '');
   const bank = MOCK_BANKS[id];
   if (!bank) throw new PlaidError('INVALID_ACCESS_TOKEN', 'Unknown sample bank.');
