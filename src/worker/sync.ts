@@ -1,10 +1,11 @@
 import { sortOut } from '../shared/categories';
 import { datesOf, type Every } from '../shared/contributions';
+import { kindOf } from '../shared/holdings';
 import { addDays, todayIn } from '../shared/dates';
 import type { Group } from '../shared/types';
 import { open } from './crypto';
 import type { Env } from './env';
-import { plaid, PlaidError, type Liabilities, type PlaidAccount, type PlaidTransaction, type SyncResponse } from './plaid';
+import { plaid, PlaidError, type HoldingsResponse, type Liabilities, type PlaidAccount, type PlaidTransaction, type SyncResponse } from './plaid';
 
 /** Small pages keep each run inside the free plan's computing limit. */
 const PAGE = 100;
@@ -112,6 +113,36 @@ function saveLiabilities(env: Env, l: Liabilities) {
   ).bind(JSON.stringify(rows));
 }
 
+/** Replaces everything one login holds. The same investment bought at different times is added together. */
+export function saveHoldings(env: Env, itemId: string, h: HoldingsResponse) {
+  const securities = new Map(h.securities.map((s) => [s.security_id, s]));
+  const rows = new Map<string, { of: unknown[]; quantity: number; value: number; cost: number | null }>();
+  for (const x of h.holdings) {
+    const s = securities.get(x.security_id);
+    const value = cents(x.vested_value ?? x.institution_value ?? 0);
+    if (!value) continue;
+    // The cost covers unvested shares too, so it can't be compared with the vested part.
+    const cost = x.vested_value == null && x.cost_basis && x.cost_basis > 0 ? cents(x.cost_basis) : null;
+    const key = x.account_id + '|' + x.security_id;
+    const had = rows.get(key);
+    const ticker = s?.ticker_symbol && !s.ticker_symbol.startsWith('CUR:') ? s.ticker_symbol : null;
+    const name = s?.type === 'cash' ? 'Cash' : (s?.name ?? ticker ?? 'Unnamed investment');
+    rows.set(key, {
+      of: [x.account_id, x.security_id, name.slice(0, 200), ticker, kindOf(s?.type ?? null, name, !!s?.is_cash_equivalent)],
+      quantity: (had?.quantity ?? 0) + (x.vested_quantity ?? x.quantity ?? 0),
+      value: (had?.value ?? 0) + value,
+      cost: had ? (had.cost != null && cost != null ? had.cost + cost : null) : cost,
+    });
+  }
+  return [
+    env.DB.prepare('DELETE FROM holdings WHERE account_id IN (SELECT id FROM accounts WHERE item_id = ?1)').bind(itemId),
+    env.DB.prepare(
+      `INSERT OR REPLACE INTO holdings (account_id, security_id, name, ticker, kind, quantity, value, cost)
+       SELECT value ->> 0, value ->> 1, value ->> 2, value ->> 3, value ->> 4, value ->> 5, value ->> 6, value ->> 7 FROM json_each(?1)`,
+    ).bind(JSON.stringify([...rows.values()].map((r) => [...r.of, r.quantity, r.value, r.cost]))),
+  ];
+}
+
 /** Asks Plaid for a bank's logo and color, once. They are only decoration, so a failure waits for the next sync. */
 async function bankLook(env: Env, itemId: string, institution_id: string) {
   const r = await plaid<{ institution?: { logo?: string | null; primary_color?: string | null } }>(env, '/institutions/get_by_id', {
@@ -173,6 +204,17 @@ export async function syncStep(env: Env, item: ItemRow, today: string): Promise<
         throw e;
       });
       if (l) finish.push(saveLiabilities(env, l.liabilities));
+    }
+    if (accounts.some((a) => group(a.type) === 'investment')) {
+      // Some brokerages share only a balance. Keep whatever was saved before if this one won't answer.
+      const h = await plaid<HoldingsResponse>(env, '/investments/holdings/get', { access_token }).catch((e) => {
+        if (e instanceof PlaidError && e.code !== 'ITEM_LOGIN_REQUIRED') {
+          console.error('Holdings not shared:', e.code);
+          return null;
+        }
+        throw e;
+      });
+      if (h) finish.push(...saveHoldings(env, item.id, h));
     }
     if (item.institution_id && item.logo == null) finish.push(...(await bankLook(env, item.id, item.institution_id)));
     await db.batch([

@@ -59,6 +59,7 @@ Do this only after everything works in Sandbox. Plaid's Trial plan allows **10 b
 
 - **Investing** is its own part of cash flow. Bank transfers to a brokerage count by themselves. Money invested straight from pay, such as a 401(k), is set up once on the Net worth screen and counts as both income and invested.
 - **Splitting** a purchase counts only your share as spending. Deposits matched as paybacks don't count as income.
+- **Investments** come from Plaid's holdings, sorted into types by `src/shared/holdings.ts`. For an account without holdings, the person says roughly what it's in.
 - **Syncing** runs every 10 minutes, but each run does one small step for one bank, and each bank finishes once a day. That keeps it inside the free plan's limits.
 - **Net worth history** is a copy of every balance, saved daily. Plaid only shares current balances, so the line starts the day you connect. An account added later counts at its first known balance for earlier days.
 - **Transfers and card payments** never count as income or spending.

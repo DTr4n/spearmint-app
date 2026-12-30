@@ -8,7 +8,7 @@ import { GROUP_COLOR, GROUPS } from './Home';
 import { accountIcon, groupIcon, Icon } from './icons';
 import { axisLabel, monthOf, netHistory, shortDate, shortMonth, ticks, totals, usd } from './model';
 import { useStore } from './store';
-import { LineChart, Segments, Stat, Tile } from './ui';
+import { LineChart, More, Segments, Stat, Tile } from './ui';
 
 const dateIn = (date: string, today: string) => shortDate(date) + (date.slice(0, 4) === today.slice(0, 4) ? '' : ', ' + date.slice(0, 4));
 
@@ -134,7 +134,7 @@ export const when = (iso: string) => {
 };
 
 export function Worth() {
-  const { data, focus, open } = useStore();
+  const { data, focus, open, go } = useStore();
   const [shown, setShown] = useState<string | null>(focus);
   return (
     <>
@@ -149,6 +149,7 @@ export function Worth() {
                 <h2 style={{ display: 'flex', alignItems: 'center', gap: 9 }}><span style={{ display: 'flex', color: GROUP_COLOR[g] }}><Icon name={groupIcon(g)} size={18} /></span>{label}</h2>
                 <span className="n" style={{ fontWeight: 600 }}>{usd(list.reduce((a, x) => a + x.balance, 0))}</span>
               </div>
+              {g === 'investment' && <More onClick={() => go('invest')}>See what it's in</More>}
               <div className="list">
                 {list.map((a) => {
                   const item = data.items.find((i) => i.id === a.itemId);

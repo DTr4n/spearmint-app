@@ -5,6 +5,7 @@ import { api, ApiError, loadData, openLink, returningFromBank, syncItem, type Li
 import { Cards } from './Cards';
 import { AddContribution } from './Contributions';
 import { Home } from './Home';
+import { Investments } from './Investments';
 import { monthOf, ratedCards, shiftMonth, type SliceKey } from './model';
 import { Recap } from './Recap';
 import { Spending } from './Spending';
@@ -18,6 +19,7 @@ const TABS: [View, string, IconName][] = [
   ['home', 'Home', 'home'],
   ['spending', 'Spending', 'flow'],
   ['worth', 'Net worth', 'worth'],
+  ['invest', 'Investments', 'investment'],
   ['cards', 'Cards', 'cards'],
 ];
 const startDark = () => {
@@ -288,7 +290,8 @@ export function App() {
               {TABS.map(([v, label, icon]) => (
                 <button key={v} className={'nav' + (v === view ? ' on' : '')} aria-current={v === view ? 'page' : undefined} onClick={() => store.go(v)}>
                   <Icon name={icon} size={20} />
-                  <span>{label}</span>
+                  <span className="long">{label}</span>
+                  <span className="short">{v === 'invest' ? 'Invest' : label}</span>
                 </button>
               ))}
               <div className="wide m" style={{ marginTop: 'auto', padding: '0 10px' }}>
@@ -315,7 +318,7 @@ export function App() {
                     </button>
                   </div>
                 </div>
-                <div className="page" key={view}>{view === 'home' ? <Home /> : view === 'spending' ? <Spending /> : view === 'worth' ? <Worth /> : <Cards />}</div>
+                <div className="page" key={view}>{view === 'home' ? <Home /> : view === 'spending' ? <Spending /> : view === 'worth' ? <Worth /> : view === 'invest' ? <Investments /> : <Cards />}</div>
               </div>
             </main>
           </div>

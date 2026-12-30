@@ -4,7 +4,7 @@ import type { AppData, Card, Transaction } from '../shared/types';
 import type { LinkRequest } from './api';
 import type { RatedCard, SliceKey } from './model';
 
-export type View = 'home' | 'spending' | 'worth' | 'cards';
+export type View = 'home' | 'spending' | 'worth' | 'invest' | 'cards';
 export type DialogName = { name: 'add' } | { name: 'manual' } | { name: 'contribution' };
 
 export interface Store {

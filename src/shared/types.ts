@@ -1,5 +1,6 @@
 import type { Category, SpendCategory } from './categories';
 import type { Every } from './contributions';
+import type { HoldingKind } from './holdings';
 
 export type Group = 'cash' | 'card' | 'investment' | 'loan' | 'other';
 export type Kind = 'bank' | 'investments';
@@ -67,6 +68,23 @@ export interface Split {
   /** Everyone has paid, whether or not the bank saw it. */
   settled: boolean;
 }
+export interface Holding {
+  accountId: string;
+  securityId: string;
+  name: string;
+  ticker: string | null;
+  kind: HoldingKind;
+  quantity: number;
+  /** Cents. */
+  value: number;
+  /** What was paid for it in all, when the brokerage says. */
+  cost: number | null;
+}
+/** Percentages the person gave for an account that has no list of holdings. */
+export interface Mix {
+  accountId: string;
+  mix: Partial<Record<HoldingKind, number>>;
+}
 export interface Contribution {
   id: string;
   name: string;
@@ -102,6 +120,8 @@ export interface AppData {
   snapshots: Snapshot[];
   cards: Card[];
   contributions: Contribution[];
+  holdings: Holding[];
+  mixes: Mix[];
 }
 /** What the server sends: rows as arrays, which is smaller and quicker for the server to make. */
 export type TransactionRow = [string, string, string, string, number, Category, 0 | 1, 0 | 1, 0 | 1, string | null, 0 | 1, number | null, number | null, 0 | 1, string | null];

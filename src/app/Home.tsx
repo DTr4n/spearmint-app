@@ -6,7 +6,7 @@ import { useStore } from './store';
 import { groupIcon, Icon } from './icons';
 import { Identify } from './Identify';
 import { PaybackPicker, SplitForm } from './Split';
-import { cardColor, CategoryIcon, Chip, ChipArt, colorOf, Dialog, Fade, More, Tile, useCount } from './ui';
+import { cardColor, CategoryIcon, Chip, ChipArt, colorOf, Dialog, Fade, More, Ring, Tile, useCount } from './ui';
 
 export const GROUPS: [Group, string][] = [
   ['cash', 'Cash'],
@@ -54,8 +54,6 @@ function CashFlow() {
   const pick = (k: SliceKey) => setSlice(slice === k ? null : k);
   const value = sel ? partValue(f.cur, sel, f.rest) : Math.abs(f.cur.left);
   const shown = useCount(value);
-  const id = useId();
-  let used = 0;
   return (
     <section className="card">
       <div className="hd">
@@ -68,37 +66,11 @@ function CashFlow() {
         </p>
       ) : (
         <div className="ringrow">
-          <div className="ring">
-            <svg aria-hidden="true" viewBox="0 0 100 100">
-              <defs>
-                {f.ring.map((p) => (
-                  <linearGradient key={p.key} id={id + p.key} gradientUnits="userSpaceOnUse" x1="10" y1="0" x2="90" y2="100">
-                    <stop offset="0" style={{ stopColor: `color-mix(in srgb, ${colorOf(p.key)} 78%, #fff)` }} />
-                    <stop offset="1" style={{ stopColor: colorOf(p.key) }} />
-                  </linearGradient>
-                ))}
-              </defs>
-              <circle className="track" cx="50" cy="50" r="44" />
-            </svg>
-            {f.ring.map((p) => {
-              const share = (p.value / f.total) * 100;
-              const off = -used;
-              used += share;
-              return (
-                <svg key={p.key} aria-hidden="true" viewBox="0 0 100 100">
-                  <circle
-                    cx="50" cy="50" r="44" pathLength="100" transform="rotate(-90 50 50)" onClick={() => pick(p.key)}
-                    style={{ stroke: `url(#${id + p.key})`, strokeWidth: hit(p.key) ? 13 : 10.5, opacity: sel && !hit(p.key) ? 0.28 : 1, strokeDasharray: `${Math.max(0.3, share - (f.ring.length > 1 ? 0.8 : 0)).toFixed(2)} 100`, strokeDashoffset: off.toFixed(2) }}
-                  />
-                </svg>
-              );
-            })}
-            <div className="mid" aria-live="polite">
+          <Ring parts={f.ring.map((p) => ({ ...p, color: colorOf(p.key) }))} total={f.total} hit={hit} dim={!!sel} onPick={pick}>
               <span className="m">{sel ? sliceName(sel) : leftName(f.cur)}</span>
               <span className="d n">{usd(shown)}</span>
               <span className="m">{sel && f.cur.income > 0 ? Math.round((value / f.cur.income) * 100) + '% of income' : 'of ' + usd(f.cur.income) + ' in'}</span>
-            </div>
-          </div>
+          </Ring>
           <div>
             {f.ring.map((p) => {
               const diff = f.prev ? p.value - partValue(f.prev, p.key, f.rest) : 0;

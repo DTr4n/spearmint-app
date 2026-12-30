@@ -1,5 +1,6 @@
 import { categoryName, isSpend, SPEND_CATEGORIES, type SpendCategory } from '../shared/categories';
 import { addDays, addMonths, daysBetween, daysInMonth } from '../shared/dates';
+import { KINDS, type HoldingKind } from '../shared/holdings';
 import type { Account, AppData, Card, Rates, Snapshot, Transaction } from '../shared/types';
 
 /** The sums behind every screen. Nothing here touches the page, so it can all be tested. */
@@ -251,6 +252,78 @@ export function comingUp(data: AppData, days = 14) {
   const owed = rows.filter((u) => u.amount > 0 && (u.accountId === null || fromChecking.has(u.accountId)) && (!before || u.date < before)).reduce((a, u) => a + u.amount, 0);
   const balance = checking.reduce((a, c) => a + c.balance, 0);
   return { rows, owed, left: balance - owed, beforePayday: !!before, hasChecking: checking.length > 0 };
+}
+
+// ---- What it's all invested in
+
+export interface Piece {
+  key: string;
+  name: string;
+  ticker: string | null;
+  kind: HoldingKind | 'unknown';
+  value: number;
+  /** Null when any part of it has no price paid. */
+  cost: number | null;
+  parts: { account: Account; value: number }[];
+  securityId: string | null;
+  /** The person can say what this account is in. */
+  canMix: boolean;
+}
+/** Every investment, biggest first. The same investment in two accounts is one piece. */
+export function allocation(data: AppData, withBank = false): Piece[] {
+  const out = new Map<string, Piece>();
+  const add = (account: Account, p: Omit<Piece, 'parts'>) => {
+    const had = out.get(p.key);
+    if (!had) return void out.set(p.key, { ...p, parts: [{ account, value: p.value }] });
+    had.value += p.value;
+    had.cost = had.cost != null && p.cost != null ? had.cost + p.cost : null;
+    had.parts.push({ account, value: p.value });
+  };
+  const plain = { ticker: null, cost: null, securityId: null, canMix: false };
+  for (const a of data.accounts) {
+    if (a.closed) continue;
+    if (withBank && a.group === 'cash' && a.balance > 0) add(a, { ...plain, key: 'bank-' + a.id, name: a.name, kind: 'cash', value: a.balance });
+    if (a.group !== 'investment') continue;
+    const held = data.holdings.filter((h) => h.accountId === a.id && h.value > 0);
+    for (const h of held) add(a, { key: h.securityId, name: h.name, ticker: h.ticker, kind: h.kind, value: h.value, cost: h.cost, securityId: h.securityId, canMix: false });
+    let left = a.balance - held.reduce((t, h) => t + h.value, 0);
+    const mix = Object.entries((!held.length && data.mixes.find((m) => m.accountId === a.id)?.mix) || {}) as [HoldingKind, number][];
+    for (const [kind, percent] of mix) {
+      const value = Math.min(left, Math.round((a.balance * percent) / 100));
+      if (value > 0) add(a, { ...plain, key: `mix-${a.id}-${kind}`, name: mix.length > 1 ? `${a.name}, ${KINDS[kind].toLowerCase()}` : a.name, kind, value, canMix: true });
+      left -= value;
+    }
+    // Prices and balances update at different times, so a small gap means nothing.
+    if (left > (held.length ? Math.max(500, a.balance * 0.01) : 0)) add(a, { ...plain, key: 'left-' + a.id, name: held.length ? 'Rest of ' + a.name : a.name, kind: 'unknown', value: left, canMix: !held.length });
+  }
+  return [...out.values()].sort((a, b) => b.value - a.value);
+}
+
+export type SplitBy = 'kind' | 'account' | 'holding';
+export interface PieceGroup {
+  key: string;
+  name: string;
+  value: number;
+  kind: Piece['kind'];
+  /** The pieces inside it. */
+  keys: string[];
+}
+/** The pieces gathered for the circle. Past six, the small ones are drawn together. */
+export function groupPieces(pieces: Piece[], by: SplitBy): PieceGroup[] {
+  const groups = new Map<string, PieceGroup>();
+  const put = (key: string, name: string, p: Piece, value: number) => {
+    const g = groups.get(key) ?? { key, name, value: 0, kind: p.kind, keys: [] };
+    g.value += value;
+    g.keys.push(p.key);
+    groups.set(key, g);
+  };
+  for (const p of pieces)
+    if (by === 'account') for (const x of p.parts) put(x.account.id, x.account.name, p, x.value);
+    else put(by === 'kind' ? p.kind : p.key, p.name, p, p.value);
+  const all = [...groups.values()].sort((a, b) => Number(a.key === 'unknown') - Number(b.key === 'unknown') || b.value - a.value);
+  if (by === 'kind' || all.length <= 7) return all;
+  const small = all.slice(6);
+  return [...all.slice(0, 6), { key: 'rest', name: 'All other', value: small.reduce((a, g) => a + g.value, 0), kind: 'other', keys: small.flatMap((g) => g.keys) }];
 }
 
 // ---- Net worth

@@ -158,6 +158,25 @@ export function mockPlaid(path: string, body: Record<string, unknown>): unknown 
       transactions_update_status: 'HISTORICAL_UPDATE_COMPLETE',
     };
   }
+  if (path === '/investments/holdings/get') {
+    // [account, name, ticker, type, value, cost]. The brokerage account leaves some of its balance unexplained, as real ones can.
+    const rows: [string, string, string | null, string, number, number | null][] = [
+      ['401k', 'Summit Target Retirement 2055 Trust', null, 'mutual fund', 36736.08, null],
+      ['401k', 'Summit Large Company Index', 'SMLCX', 'mutual fund', 15744.04, 12100],
+      ['roth', 'Lakeview Total Market ETF', 'LVTM', 'etf', 12850.6, 9800],
+      ['roth', 'Lakeview Total Bond Market ETF', 'LVBD', 'etf', 4210, 4390],
+      ['roth', 'US Dollar', 'CUR:USD', 'cash', 2282, 2282],
+      ['brk', 'Lakeview Total Market ETF', 'LVTM', 'etf', 3120.4, 2700],
+      ['brk', 'Fernhill Computing Inc.', 'FRNH', 'equity', 2480.5, 1650],
+      ['brk', 'Oakline Foods Co.', 'OAKF', 'equity', 1264.18, 1400],
+      ['brk', 'Bitcoin', 'BTC', 'cryptocurrency', 650, 420],
+    ];
+    const mine = rows.filter((r) => bank.accounts.some((a) => a[0] === r[0]));
+    return {
+      holdings: mine.map(([account_id, name, , , institution_value, cost_basis]) => ({ account_id, security_id: 'sec-' + name, quantity: Math.round(institution_value) / 100, institution_value, cost_basis })),
+      securities: mine.map(([, name, ticker_symbol, type]) => ({ security_id: 'sec-' + name, name, ticker_symbol, type, is_cash_equivalent: type === 'cash' })),
+    };
+  }
   if (path === '/liabilities/get') {
     const due = (day: number) => {
       const d = today.slice(0, 8) + String(day).padStart(2, '0');

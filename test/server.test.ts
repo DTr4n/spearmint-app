@@ -6,7 +6,7 @@ import { open, seal } from '../src/worker/crypto';
 import type { Env } from '../src/worker/env';
 import app from '../src/worker/index';
 import { addDays, todayIn } from '../src/shared/dates';
-import { postContributions, saveTransactions, syncNext } from '../src/worker/sync';
+import { postContributions, saveHoldings, saveTransactions, syncNext } from '../src/worker/sync';
 
 type Data = Omit<AppData, 'transactions'> & { transactions: TransactionRow[] };
 let env: Env;
@@ -24,7 +24,7 @@ afterAll(() => stop());
 beforeEach(async () => {
   vi.unstubAllGlobals();
   env.PLAID_ENV = 'mock';
-  await env.DB.batch(['items', 'accounts', 'transactions', 'balances', 'cards', 'settings', 'rules', 'contributions'].map((t) => env.DB.prepare('DELETE FROM ' + t)));
+  await env.DB.batch(['items', 'accounts', 'transactions', 'balances', 'cards', 'settings', 'rules', 'contributions', 'holdings', 'security_kinds', 'mixes'].map((t) => env.DB.prepare('DELETE FROM ' + t)));
 });
 
 const send = (method: string, path: string, body?: unknown, opts: { host?: string; headers?: object; env?: Partial<Env> } = {}) =>
@@ -446,4 +446,38 @@ test('splitting a purchase and matching a payback, with undo', async () => {
   expect((await row('din2')).slice(11, 14)).toEqual([2, null, 0]);
   await patch('ven', undoPay);
   expect(await row('ven')).toMatchObject({ 5: 'income', 7: 0, 14: null });
+});
+
+test('holdings are replaced at each sync, and the person can correct them', async () => {
+  const { id } = await connect('lakeview', 'investments');
+  await syncAll(id);
+  let d = await data();
+  expect(d.holdings).toHaveLength(7);
+  expect(d.holdings.find((h) => h.accountId === 'roth' && h.ticker === 'LVBD')).toMatchObject({ kind: 'bond', value: 421000, cost: 439000 });
+  expect(d.holdings.find((h) => h.name === 'Cash')).toMatchObject({ ticker: null, kind: 'cash' });
+  await env.DB.prepare("INSERT INTO holdings VALUES ('roth', 'sold', 'Sold', NULL, 'stock', 1, 1, NULL)").run();
+  const sec = d.holdings.find((h) => h.ticker === 'LVTM')!.securityId;
+  await call('PUT', 'kinds/' + encodeURIComponent(sec), { kind: 'mixed' });
+  await syncAll(id);
+  d = await data();
+  expect(d.holdings).toHaveLength(7);
+  expect(d.holdings.filter((h) => h.securityId === sec).map((h) => h.kind)).toEqual(['mixed', 'mixed']);
+  await call('PUT', 'mixes/brk', { mix: { fund: 60, bond: 40 } });
+  expect((await data()).mixes).toEqual([{ accountId: 'brk', mix: { fund: 60, bond: 40 } }]);
+  await call('PUT', 'mixes/brk', { mix: {} });
+  expect((await data()).mixes).toEqual([]);
+  for (const mix of [{ fund: 60, bond: 41 }, { gold: 5 }, { fund: -5 }, { fund: 1.5 }]) expect((await send('PUT', 'mixes/brk', { mix })).status).toBe(400);
+  expect((await send('PUT', 'kinds/x', { kind: 'nope' })).status).toBe(400);
+  await call('DELETE', 'items/' + id);
+  expect((await data()).holdings).toEqual([]);
+});
+
+test('the same investment bought twice is added up, and unvested shares are left out', async () => {
+  await env.DB.prepare("INSERT INTO accounts (id, item_id, name, grp, balance) VALUES ('p', 'i', 'Plan', 'investment', 0)").run();
+  const h = { account_id: 'p', security_id: 's', quantity: 1, institution_value: 10, cost_basis: 6 };
+  await env.DB.batch(saveHoldings(env, 'i', {
+    holdings: [h, { ...h, institution_value: 5, cost_basis: 2 }, { ...h, security_id: 'r', quantity: 10, institution_value: 1000, vested_quantity: 4, vested_value: 400 }],
+    securities: [{ security_id: 's', name: 'Acme', ticker_symbol: 'ACME', type: 'equity', is_cash_equivalent: false }],
+  }));
+  expect((await data()).holdings).toMatchObject([{ securityId: 'r', name: 'Unnamed investment', value: 40000, quantity: 4, cost: null }, { securityId: 's', value: 1500, cost: 800, quantity: 2 }]);
 });

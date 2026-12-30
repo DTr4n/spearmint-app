@@ -2,13 +2,14 @@ import { expect, test } from 'vitest';
 import * as m from '../src/app/model';
 import type { Category } from '../src/shared/categories';
 import { asTransactions, datesOf, nextDate } from '../src/shared/contributions';
+import { kindOf } from '../src/shared/holdings';
 import { addMonths, todayIn } from '../src/shared/dates';
 import type { Account, AppData, Contribution, Transaction } from '../src/shared/types';
 
 let n = 0;
 const tx = (date: string, amount: number, category: Category, name = 'Shop', accountId = 'card'): Transaction => ({ id: 't' + n++, accountId, date, name, amount, category, pending: false, reviewed: true, unsure: false, original: null, remembered: false, split: null, paybackFor: null });
 const acct = (o: Partial<Account>): Account => ({ id: 'card', itemId: 'i', name: 'Card', mask: null, group: 'card', subtype: null, balance: 0, available: null, limit: null, apr: null, dueDate: null, dueAmount: null, minDue: null, closed: false, ...o });
-const data = (o: Partial<AppData>): AppData => ({ env: 'mock', today: '2026-12-28', timezone: 'UTC', slotsUsed: 0, items: [], accounts: [], transactions: [], snapshots: [], cards: [], contributions: [], ...o });
+const data = (o: Partial<AppData>): AppData => ({ env: 'mock', today: '2026-12-28', timezone: 'UTC', slotsUsed: 0, items: [], accounts: [], transactions: [], snapshots: [], cards: [], contributions: [], holdings: [], mixes: [], ...o });
 
 test('cash flow leaves out transfers and subtracts refunds', () => {
   const f = m.flowOf([tx('2026-12-01', -300000, 'income'), tx('2026-12-02', 10000, 'groceries'), tx('2026-12-03', -2500, 'groceries'), tx('2026-12-04', 90000, 'transfer'), tx('2026-12-05', 1500, 'streaming'), tx('2026-11-05', 9, 'gas')], '2026-12');
@@ -129,4 +130,28 @@ test('only your share of a group purchase counts, and paybacks bring down what i
   expect(m.owedOn(paid, dinner)).toBe(8400);
   expect(m.openSplits(paid)).toHaveLength(1);
   expect(m.openSplits([{ ...dinner, split: { ...dinner.split!, settled: true } }])).toHaveLength(0);
+});
+
+test('investments add up across accounts, with or without a list of holdings', () => {
+  const inv = (id: string, balance: number) => acct({ id, name: id, group: 'investment', balance });
+  const hold = (accountId: string, securityId: string, value: number, kind: 'fund' | 'stock' = 'fund', cost: number | null = null) => ({ accountId, securityId, name: securityId, ticker: null, kind, quantity: 1, value, cost });
+  const d = data({
+    accounts: [inv('ira', 100000), inv('brk', 50000), inv('fid', 20000), inv('new', 7000), inv('old', 0), acct({ id: 'chk', name: 'chk', group: 'cash', balance: 30000 })],
+    holdings: [hold('ira', 'VTI', 99900, 'fund', 80000), hold('brk', 'VTI', 30000, 'fund', 20000), hold('brk', 'ACME', 10000, 'stock')],
+    mixes: [{ accountId: 'fid', mix: { mixed: 75 } }],
+  });
+  const all = m.allocation(d);
+  expect(all.map((p) => [p.key, p.value])).toEqual([['VTI', 129900], ['mix-fid-mixed', 15000], ['ACME', 10000], ['left-brk', 10000], ['left-new', 7000], ['left-fid', 5000]]);
+  expect(all[0]).toMatchObject({ cost: 100000, parts: [{ value: 99900 }, { value: 30000 }] });
+  expect(m.groupPieces(all, 'kind').map((g) => [g.key, g.value])).toEqual([['fund', 129900], ['mixed', 15000], ['stock', 10000], ['unknown', 22000]]);
+  expect(m.groupPieces(all, 'account').map((g) => [g.key, g.value])).toEqual([['ira', 99900], ['brk', 50000], ['fid', 20000], ['new', 7000]]);
+  expect(m.allocation(d, true).find((p) => p.key === 'bank-chk')).toMatchObject({ kind: 'cash', value: 30000 });
+  const many = m.groupPieces(Array.from({ length: 9 }, (_, i) => ({ ...all[0], key: 'k' + i, value: 100 - i })), 'holding');
+  expect([many.length, many[6].key, many[6].value]).toEqual([7, 'rest', 94 + 93 + 92]);
+});
+
+test('funds are sorted by what is inside them', () => {
+  const k = (type: string | null, name: string, cash = false) => kindOf(type, name, cash);
+  expect([k('etf', 'Vanguard Total Stock Market ETF'), k('mutual fund', 'DoubleLine Total Return Bond Fund'), k('mutual fund', 'Fidelity Freedom Index 2055'), k('mutual fund', 'Vanguard Federal Money Market Fund')]).toEqual(['fund', 'bond', 'mixed', 'cash']);
+  expect([k('equity', 'Gold Bond Co'), k('cryptocurrency', 'Bitcoin', true), k('fixed income', 'US Treas Bills'), k('mutual fund', 'T. Rowe Price Equity Income'), k(null, 'Mystery Trust'), k('derivative', 'NFLX Call')]).toEqual(['stock', 'crypto', 'bond', 'fund', 'other', 'other']);
 });

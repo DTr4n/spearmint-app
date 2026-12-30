@@ -31,6 +31,48 @@ export const CategoryIcon = ({ of, unsure, size }: { of: Category | SliceKey; un
   <Tile icon={unsure ? 'unknown' : of} color={unsure ? 'var(--ask)' : colorOf(of)} size={size} />
 );
 
+/** Parts of a whole as a circle. Tapping a part picks it. */
+export function Ring<K extends string>({ parts, total, hit, dim, onPick, children }: {
+  parts: { key: K; value: number; color: string }[];
+  total: number;
+  hit(k: K): boolean;
+  dim: boolean;
+  onPick(k: K): void;
+  children: ReactNode;
+}) {
+  const id = useId();
+  let used = 0;
+  return (
+    <div className="ring">
+      <svg aria-hidden="true" viewBox="0 0 100 100">
+        <defs>
+          {parts.map((p, i) => (
+            <linearGradient key={p.key} id={id + i} gradientUnits="userSpaceOnUse" x1="10" y1="0" x2="90" y2="100">
+              <stop offset="0" style={{ stopColor: `color-mix(in srgb, ${p.color} 78%, #fff)` }} />
+              <stop offset="1" style={{ stopColor: p.color }} />
+            </linearGradient>
+          ))}
+        </defs>
+        <circle className="track" cx="50" cy="50" r="44" />
+      </svg>
+      {parts.map((p, i) => {
+        const share = (p.value / total) * 100;
+        const off = -used;
+        used += share;
+        return (
+          <svg key={p.key} aria-hidden="true" viewBox="0 0 100 100">
+            <circle
+              cx="50" cy="50" r="44" pathLength="100" transform="rotate(-90 50 50)" onClick={() => onPick(p.key)}
+              style={{ stroke: `url(#${id + i})`, strokeWidth: hit(p.key) ? 13 : 10.5, opacity: dim && !hit(p.key) ? 0.28 : 1, strokeDasharray: `${Math.max(0.3, share - (parts.length > 1 ? 0.8 : 0)).toFixed(2)} 100`, strokeDashoffset: off.toFixed(2) }}
+            />
+          </svg>
+        );
+      })}
+      <div className="mid" aria-live="polite">{children}</div>
+    </div>
+  );
+}
+
 /** Counts smoothly to a new number, so a change is easy to notice. */
 export function useCount(value: number) {
   const [shown, setShown] = useState(value);

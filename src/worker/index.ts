@@ -1,5 +1,6 @@
 import { isCategory, isSpend } from '../shared/categories';
 import { isEvery } from '../shared/contributions';
+import { isKind } from '../shared/holdings';
 import { addDays, addMonths, isTimeZone, todayIn } from '../shared/dates';
 import { signedIn } from './access';
 import { open, seal } from './crypto';
@@ -95,11 +96,15 @@ async function getData(env: Env) {
     list('SELECT CAST(count(*) AS TEXT) j FROM items'),
     list(`SELECT json_group_array(json_object('id', id, 'name', name, 'accountId', account_id, 'amount', amount, 'match', employer, 'every', every,
             'anchor', anchor, 'startOn', start_on, 'endOn', end_on)) j FROM (SELECT * FROM contributions ORDER BY end_on IS NOT NULL, start_on)`),
+    list(`SELECT json_group_array(json_object('accountId', h.account_id, 'securityId', h.security_id, 'name', h.name, 'ticker', h.ticker, 'kind', coalesce(k.kind, h.kind),
+            'quantity', h.quantity, 'value', h.value, 'cost', h.cost)) j
+          FROM holdings h JOIN accounts a ON a.id = h.account_id AND a.closed = 0 LEFT JOIN security_kinds k ON k.security_id = h.security_id`),
+    list(`SELECT json_group_array(json_object('accountId', account_id, 'mix', json(mix))) j FROM mixes`),
   ]);
-  const [items, accounts, transactions, snapshots, cards, slots, contributions] = parts.map((p) => p.results[0].j);
+  const [items, accounts, transactions, snapshots, cards, slots, contributions, holdings, mixes] = parts.map((p) => p.results[0].j);
   return raw(
     `{"env":${JSON.stringify(env.PLAID_ENV)},"today":"${today}","timezone":${JSON.stringify(tz)},"slotsUsed":${slots},"items":${items},` +
-      `"accounts":${accounts},"transactions":${transactions},"snapshots":${snapshots},"cards":${cards},"contributions":${contributions}}`,
+      `"accounts":${accounts},"transactions":${transactions},"snapshots":${snapshots},"cards":${cards},"contributions":${contributions},"holdings":${holdings},"mixes":${mixes}}`,
   );
 }
 
@@ -156,6 +161,7 @@ async function disconnect(env: Env, id: string) {
   });
   await env.DB.batch([
     env.DB.prepare("UPDATE items SET status = 'removed', access_token = '' WHERE id = ?1").bind(id),
+    env.DB.prepare('DELETE FROM holdings WHERE account_id IN (SELECT id FROM accounts WHERE item_id = ?1)').bind(id),
     env.DB.prepare('UPDATE accounts SET closed = 1 WHERE item_id = ?1').bind(id),
     ...snapshot(env, await getToday(env)),
   ]);
@@ -283,6 +289,20 @@ async function handle(req: Request, env: Env): Promise<Response> {
         ...snapshot(env, await getToday(env)),
       ]);
       if (!r.meta.changes) throw new Refused(404, 'Only accounts you typed in can be edited.');
+      return json({});
+    }
+    case 'PUT kinds/:id':
+      if (!isKind(b.kind)) throw new Refused(400, 'Check the type.');
+      await env.DB.prepare('INSERT OR REPLACE INTO security_kinds (security_id, kind) VALUES (?1, ?2)').bind(id, b.kind).run();
+      return json({});
+    case 'PUT mixes/:id': {
+      const mix = Object.entries((b.mix ?? {}) as object);
+      if (mix.some(([k, v]) => !isKind(k) || !Number.isInteger(v) || v <= 0) || mix.reduce((a, [, v]) => a + v, 0) > 100) throw new Refused(400, 'Check the percentages.');
+      if (!(await env.DB.prepare("SELECT 1 FROM accounts WHERE id = ?1 AND closed = 0 AND grp = 'investment'").bind(id).first())) throw new Refused(404, 'That account is gone.');
+      await (mix.length
+        ? env.DB.prepare('INSERT OR REPLACE INTO mixes (account_id, mix) VALUES (?1, ?2)').bind(id, JSON.stringify(Object.fromEntries(mix)))
+        : env.DB.prepare('DELETE FROM mixes WHERE account_id = ?1').bind(id)
+      ).run();
       return json({});
     }
     case 'POST contributions': {

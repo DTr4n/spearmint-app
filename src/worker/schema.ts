@@ -125,6 +125,25 @@ ALTER TABLE transactions ADD COLUMN my_share INTEGER;                     -- cen
 ALTER TABLE transactions ADD COLUMN settled INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE transactions ADD COLUMN payback_for TEXT;
 `,
+  `
+-- What each investment account holds, replaced at every sync.
+CREATE TABLE IF NOT EXISTS holdings (
+  account_id TEXT NOT NULL,
+  security_id TEXT NOT NULL,
+  name TEXT NOT NULL,
+  ticker TEXT,
+  kind TEXT NOT NULL,
+  quantity REAL NOT NULL,
+  value INTEGER NOT NULL,
+  cost INTEGER,
+  PRIMARY KEY (account_id, security_id)
+) WITHOUT ROWID;
+-- The person's own answers: what a holding counts as, and what an account without holdings is in.
+CREATE TABLE IF NOT EXISTS security_kinds (security_id TEXT PRIMARY KEY, kind TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS mixes (account_id TEXT PRIMARY KEY, mix TEXT NOT NULL);
+-- Sync brokerages again soon, to fetch what they hold.
+UPDATE items SET sync_day = NULL WHERE status = 'ok' AND id IN (SELECT item_id FROM accounts WHERE grp = 'investment');
+`,
 ];
 
 let ready = false;

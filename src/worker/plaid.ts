@@ -78,6 +78,20 @@ export interface Liabilities {
     | null;
 }
 
+export interface HoldingsResponse {
+  holdings: {
+    account_id: string;
+    security_id: string;
+    quantity: number;
+    institution_value: number;
+    /** For stock grants, only the part that is the person's to keep. */
+    vested_quantity?: number | null;
+    vested_value?: number | null;
+    cost_basis: number | null;
+  }[];
+  securities: { security_id: string; name: string | null; ticker_symbol: string | null; type: string | null; is_cash_equivalent: boolean | null }[];
+}
+
 /** Calls Plaid. In mock mode the answers come from this app, in the same shape. */
 export async function plaid<T>(env: Env, path: string, body: Record<string, unknown>): Promise<T> {
   if (env.PLAID_ENV === 'mock') return mockPlaid(path, body) as T;
