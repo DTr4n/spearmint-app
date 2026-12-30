@@ -337,7 +337,7 @@ test('the app and the database agree on which purchases are from the same place'
 test('an older database is brought up to date without losing anything', async () => {
   const { prepareDatabase } = await import('../src/worker/schema?again' as string);
   await env.DB.batch(
-    ['DROP TABLE transactions', 'DROP TABLE rules', 'DROP TABLE contributions', 'ALTER TABLE items DROP COLUMN logo', 'ALTER TABLE items DROP COLUMN color', 'DELETE FROM schema_version WHERE version > 1',
+    ['DROP TABLE transactions', 'DROP TABLE rules', 'DROP TABLE contributions', 'ALTER TABLE items DROP COLUMN logo', 'ALTER TABLE items DROP COLUMN color', 'ALTER TABLE items DROP COLUMN holdings_error', 'DELETE FROM schema_version WHERE version > 1',
       "CREATE TABLE transactions (id TEXT PRIMARY KEY, account_id TEXT NOT NULL, date TEXT NOT NULL, name TEXT NOT NULL, amount INTEGER NOT NULL, category TEXT NOT NULL, user_category TEXT, plaid_category TEXT, pending INTEGER NOT NULL DEFAULT 0, reviewed INTEGER NOT NULL DEFAULT 0)",
       "INSERT INTO transactions VALUES ('e', 'a', '2026-12-02', 'E*TRADE ACH', 5000, 'transfer', NULL, 'TRANSFER_OUT_ACCOUNT_TRANSFER', 0, 1)",
       "INSERT INTO transactions VALUES ('u', 'a', '2026-12-01', 'Uber', 540, 'other', 'travel', 'TRANSPORTATION_TAXIS_AND_RIDE_SHARES', 0, 1)"].map((s) => env.DB.prepare(s)),

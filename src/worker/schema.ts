@@ -144,6 +144,11 @@ CREATE TABLE IF NOT EXISTS mixes (account_id TEXT PRIMARY KEY, mix TEXT NOT NULL
 -- Sync brokerages again soon, to fetch what they hold.
 UPDATE items SET sync_day = NULL WHERE status = 'ok' AND id IN (SELECT item_id FROM accounts WHERE grp = 'investment');
 `,
+  `
+-- Plaid's reason when a brokerage doesn't share what it holds, so it can be seen without reading logs.
+ALTER TABLE items ADD COLUMN holdings_error TEXT;
+UPDATE items SET sync_day = NULL WHERE status = 'ok' AND id IN (SELECT item_id FROM accounts WHERE grp = 'investment' AND id NOT IN (SELECT account_id FROM holdings));
+`,
 ];
 
 let ready = false;

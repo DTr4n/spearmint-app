@@ -207,14 +207,16 @@ export async function syncStep(env: Env, item: ItemRow, today: string): Promise<
     }
     if (accounts.some((a) => group(a.type) === 'investment')) {
       // Some brokerages share only a balance. Keep whatever was saved before if this one won't answer.
+      let refusal: string | null = null;
       const h = await plaid<HoldingsResponse>(env, '/investments/holdings/get', { access_token }).catch((e) => {
         if (e instanceof PlaidError && e.code !== 'ITEM_LOGIN_REQUIRED') {
-          console.error('Holdings not shared:', e.code);
+          refusal = e.code;
           return null;
         }
         throw e;
       });
       if (h) finish.push(...saveHoldings(env, item.id, h));
+      finish.push(db.prepare('UPDATE items SET holdings_error = ?2 WHERE id = ?1').bind(item.id, refusal));
     }
     if (item.institution_id && item.logo == null) finish.push(...(await bankLook(env, item.id, item.institution_id)));
     await db.batch([
